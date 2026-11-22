@@ -1,14 +1,7 @@
-"""第二章实战作业：为治理框架增加“转账”工具。
+"""第二章实战作业：在工具治理框架中接入 transfer 工具。
 
 治理框架（Pydantic 校验 → 权限状态机 → 一次性审批 → 超时恢复 → 结果脱敏 →
-审计追踪）保持原样，`transfer` 工具已接入：
-
-    任务 1  ACCOUNTS 模拟账户数据
-    任务 2  TransferArgs 参数模型
-    任务 3  transfer_precheck 业务预检
-    任务 4  transfer_handler 转账处理
-    任务 5  build_tools() 注册 transfer 工具
-    任务 6  _redact 账号脱敏
+审计追踪）保持原样。
 
 验收命令：
 
@@ -656,8 +649,10 @@ async def transfer_precheck(raw_arguments: ArgsModel, context: ExecutionContext)
     assert isinstance(arguments, TransferArgs)
     if 50_000 < arguments.amount <= 80_000:
         raise PolicyDenied("EXCEED_LIMIT", "单笔转账金额超过教学上限")
-    balance = ACCOUNTS[(context.tenant_id, arguments.from_account)]
-    if balance < arguments.amount:
+    from_key = (context.tenant_id, arguments.from_account)
+    if from_key not in ACCOUNTS:
+        raise PolicyDenied("ACCOUNT_NOT_FOUND", "转出账户不存在")
+    if ACCOUNTS[from_key] < arguments.amount:
         raise PolicyDenied("INSUFFICIENT_BALANCE", "转出账户余额不足")
 
 

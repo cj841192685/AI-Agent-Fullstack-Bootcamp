@@ -4,12 +4,12 @@
 
 ## 实现
 
-- 任务 1：新增 `ACCOUNTS`，按 `(tenant_id, account_id)` 保存四个预设账户余额。
-- 任务 2：`TransferArgs` 约束账号格式、金额区间，并保留 `StrictArgs` 的 `extra="forbid"`。
-- 任务 3：`transfer_precheck` 先拦截 `50000 < amount <= 80000` 的 `EXCEED_LIMIT`，再检查转出账户余额。
-- 任务 4：`transfer_handler` 在 `amount > 80000` 时先 `sleep(3.0)`，再校验转入账户并更新双方余额，返回 `txn_id` 等信息。
-- 任务 5：在 `build_tools()` 注册 `transfer`，写操作、高风险、需要人工审批、权限 `transfer:execute`、非幂等、超时 2 秒。
-- 任务 6：`_redact` 把账号处理为 `ACC-A-****3456` 形式。
+- 账户数据：新增 `ACCOUNTS`，按 `(tenant_id, account_id)` 保存四个预设账户余额。
+- 参数模型：`TransferArgs` 约束账号格式、金额区间，并保留 `StrictArgs` 的 `extra="forbid"`。
+- 业务预检：`transfer_precheck` 先拦截 `50000 < amount <= 80000` 的 `EXCEED_LIMIT`，再检查转出账户是否存在及余额是否充足。
+- 转账处理：`transfer_handler` 在 `amount > 80000` 时先 `sleep(3.0)`，再校验转入账户并更新双方余额，返回 `txn_id` 等信息。
+- 工具注册：在 `build_tools()` 注册 `transfer`，写操作、高风险、需要人工审批、权限 `transfer:execute`、非幂等、超时 2 秒。
+- 结果脱敏：`_redact` 把账号处理为 `ACC-A-****3456` 形式。
 
 `PermissionEngine.decide` 未改动，测试全部通过 `ToolRuntime.invoke()` 调用。
 
