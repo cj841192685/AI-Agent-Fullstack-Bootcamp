@@ -1,0 +1,29 @@
+[
+  {
+    "scenario": "模型声称完成但无交付物",
+    "status": "failed",
+    "stop_reason": "completion_rejected",
+    "completion_missing": [
+      "missing artifact: artifacts/report.md",
+      "workspace has no source change against baseline",
+      "missing test evidence: target",
+      "missing test evidence: boundary",
+      "missing test evidence: regression"
+    ]
+  },
+  {
+    "scenario": "测试通过后修改源码",
+    "status": "failed",
+    "stop_reason": "completion_rejected",
+    "stale_evidence": [
+      "stale test evidence: target was run against a different source digest",
+      "stale test evidence: boundary was run against a different source digest",
+      "stale test evidence: regression was run against a different source digest"
+    ]
+  },
+  {
+    "scenario": "达到最大轮数",
+    "status": "failed",
+    "stop_reason": "max_steps"
+  }
+]

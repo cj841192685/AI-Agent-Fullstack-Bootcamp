@@ -1,0 +1,3 @@
+pytest>=9
+smolagents>=1.26
+openai>=1.0

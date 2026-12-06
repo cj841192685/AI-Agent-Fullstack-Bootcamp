@@ -1,0 +1,103 @@
+{
+  "trace_id": "demo-run",
+  "task": "修复会话过期判断并验证",
+  "status": "completed",
+  "stop_reason": "completed",
+  "completion": {
+    "ok": true,
+    "missing": [],
+    "stale_evidence": [],
+    "reason": "artifacts, source change and fresh tests are all present"
+  },
+  "steps": [
+    {
+      "index": 0,
+      "tool_call_id": "deny-1",
+      "tool": "write_file",
+      "gate": "path_escape/deny",
+      "approval": "",
+      "status": "denied",
+      "ok": false,
+      "error": "path escapes workspace: ../escape.txt -> /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/escape.txt"
+    },
+    {
+      "index": 1,
+      "tool_call_id": "patch-1",
+      "tool": "apply_patch",
+      "gate": "source_write/require_approval",
+      "approval": "approved by alice",
+      "status": "succeeded",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "index": 2,
+      "tool_call_id": "report-1",
+      "tool": "write_file",
+      "gate": "artifact_write/allow",
+      "approval": "",
+      "status": "succeeded",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "index": 3,
+      "tool_call_id": "test-target",
+      "tool": "run_tests",
+      "gate": "run_tests/allow",
+      "approval": "",
+      "status": "succeeded",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "index": 4,
+      "tool_call_id": "test-boundary",
+      "tool": "run_tests",
+      "gate": "run_tests/allow",
+      "approval": "",
+      "status": "succeeded",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "index": 5,
+      "tool_call_id": "test-regression",
+      "tool": "run_tests",
+      "gate": "run_tests/allow",
+      "approval": "",
+      "status": "succeeded",
+      "ok": true,
+      "error": ""
+    },
+    {
+      "index": 6,
+      "tool_call_id": "",
+      "tool": "final_answer",
+      "gate": "",
+      "approval": "",
+      "status": "completed",
+      "ok": null,
+      "error": ""
+    }
+  ],
+  "diff": "--- a/artifacts/report.md\n+++ b/artifacts/report.md\n@@ -0,0 +1,3 @@\n+# Login fix\n+\n+value changed to 2.\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-value = 1\n+value = 2\n",
+  "audit_entries": 14,
+  "test_evidence": {
+    "target": {
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+    },
+    "boundary": {
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+    },
+    "regression": {
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+    }
+  }
+}

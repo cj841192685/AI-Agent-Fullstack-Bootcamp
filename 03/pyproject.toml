@@ -1,0 +1,10 @@
+[project]
+name = "guarded-harness"
+version = "0.1.0"
+description = "Guarded Coding Harness around smolagents ToolCallingAgent"
+requires-python = ">=3.12"
+dependencies = ["smolagents>=1.26", "openai>=1.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

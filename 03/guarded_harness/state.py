@@ -1,0 +1,81 @@
+"""Checkpoint 持久化与任务状态迁移。"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+from .models import RunState, TaskStatus
+
+ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
+    TaskStatus.CREATED: frozenset({TaskStatus.RUNNING}),
+    TaskStatus.RUNNING: frozenset({TaskStatus.WAITING_APPROVAL, TaskStatus.COMPLETED, TaskStatus.FAILED}),
+    TaskStatus.WAITING_APPROVAL: frozenset({TaskStatus.RUNNING, TaskStatus.FAILED}),
+    TaskStatus.COMPLETED: frozenset(),
+    TaskStatus.FAILED: frozenset(),
+}
+
+
+class InvalidTransition(ValueError):
+    pass
+
+
+def transition(state: RunState, target: TaskStatus) -> RunState:
+    if target not in ALLOWED_TRANSITIONS[state.status]:
+        raise InvalidTransition(f"cannot transition {state.status.value} -> {target.value}")
+    state.status = target
+    state.updated_at = time.time()
+    return state
+
+
+class CheckpointStore:
+    def __init__(self, directory: str | Path):
+        self.directory = Path(directory)
+        self.directory.mkdir(parents=True, exist_ok=True)
+
+    def path_for(self, trace_id: str) -> Path:
+        safe = "".join(char if char.isalnum() or char in "-_." else "_" for char in trace_id)
+        return self.directory / f"{safe}.json"
+
+    @staticmethod
+    def _checksum(payload: dict[str, Any]) -> str:
+        body = {key: value for key, value in payload.items() if key != "checksum"}
+        encoded = json.dumps(body, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        return hashlib.sha256(encoded).hexdigest()
+
+    def save(self, state: RunState) -> Path:
+        state.updated_at = time.time()
+        body = {
+            "version": 1,
+            "saved_at": state.updated_at,
+            "state": state.to_dict(),
+        }
+        body["checksum"] = self._checksum(body)
+        target = self.path_for(state.trace_id)
+        fd, temp_path = tempfile.mkstemp(dir=str(self.directory), prefix=".ckpt-", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(body, handle, ensure_ascii=False, indent=2)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temp_path, target)
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
+        return target
+
+    def load(self, trace_id: str) -> RunState:
+        path = self.path_for(trace_id)
+        if not path.exists():
+            raise FileNotFoundError(f"no checkpoint for {trace_id}")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("checksum") != self._checksum(payload):
+            raise ValueError("checkpoint checksum mismatch")
+        if int(payload.get("version", 0)) != 1:
+            raise ValueError("unsupported checkpoint version")
+        return RunState.from_dict(payload["state"])

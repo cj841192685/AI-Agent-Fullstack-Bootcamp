@@ -1,0 +1,28 @@
+{
+  "trace_id": "demo-run",
+  "before": {
+    "status": "waiting_approval",
+    "step_index": 2,
+    "pending_tool_call": {
+      "tool_call_id": "patch-1",
+      "name": "apply_patch",
+      "arguments": {
+        "path": "src/app.py",
+        "search": "value = 1",
+        "replace": "value = 2"
+      }
+    },
+    "pending_approval_token": "f1eb25662b0d4e36895b79a241e48117",
+    "baseline_files": 2
+  },
+  "approval": {
+    "actor": "alice",
+    "approved": true
+  },
+  "after": {
+    "status": "completed",
+    "stop_reason": "completed",
+    "step_index": 7,
+    "diff_has_source_change": true
+  }
+}
