@@ -1,11 +1,15 @@
+import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import pytest
 
 from guarded_harness.audit import AuditLog
 from guarded_harness.gate import ApprovalStore, Gate
 from guarded_harness.models import AuditPhase, DecisionAction, ToolCall
-from guarded_harness.workspace import Workspace
+from guarded_harness.workspace import SandboxViolation, Workspace
 
 
 @pytest.fixture()
@@ -13,7 +17,9 @@ def workspace(tmp_path):
     root = tmp_path / "repo"
     (root / "src").mkdir(parents=True)
     (root / "artifacts").mkdir()
+    (root / "tests").mkdir()
     (root / "src" / "app.py").write_text("value = 1\n", encoding="utf-8")
+    (root / "tests" / "test_app.py").write_text("def test_app():\n    assert value_ok()\n", encoding="utf-8")
     return Workspace(root)
 
 
@@ -34,43 +40,182 @@ def test_gate_denies_path_escape(workspace):
 def test_gate_allows_artifact_write_but_requires_approval_for_source(workspace):
     gate = Gate(workspace)
     artifact = gate.evaluate(ToolCall("c3", "write_file", {"path": "artifacts/report.md", "content": "ok"}))
-    source = gate.evaluate(ToolCall("c4", "write_file", {"path": "src/app.py", "content": "value = 2\n", "overwrite": True}))
+    source = gate.evaluate(
+        ToolCall("c4", "write_file", {"path": "src/app.py", "content": "value = 2\n", "overwrite": True})
+    )
     assert artifact.action is DecisionAction.ALLOW
     assert source.action is DecisionAction.REQUIRE_APPROVAL
     assert source.rule == "source_write"
 
 
-def test_gate_denies_protected_path(workspace):
+@pytest.mark.parametrize(
+    "path",
+    [".env", ".env.local", "keys/server.pem", "keys/private.key", "id_rsa", "secrets/token.txt", ".git/config"],
+)
+def test_gate_and_workspace_share_sensitive_read_write_rules(workspace, path):
     gate = Gate(workspace)
-    decision = gate.evaluate(ToolCall("c5", "write_file", {"path": ".env", "content": "SECRET=1"}))
-    assert decision.action is DecisionAction.DENY
-    assert decision.rule == "protected_path"
+    read_decision = gate.evaluate(ToolCall("sr", "read_file", {"path": path}))
+    write_decision = gate.evaluate(ToolCall("sw", "write_file", {"path": path, "content": "x"}))
+    assert read_decision.action is DecisionAction.DENY and read_decision.rule == "protected_path"
+    assert write_decision.action is DecisionAction.DENY and write_decision.rule == "protected_path"
+    with pytest.raises(SandboxViolation) as read_exc:
+        workspace.read_text(path)
+    assert read_exc.value.rule == "protected_path"
+    with pytest.raises(SandboxViolation) as write_exc:
+        workspace.write_text(path, "x", overwrite=True)
+    assert write_exc.value.rule == "protected_path"
 
 
-def test_approval_is_bound_to_arguments_and_single_use(tmp_path, workspace):
+def test_gate_schema_rejects_missing_required_and_additional_properties(workspace):
+    gate = Gate(workspace)
+    missing = gate.evaluate(ToolCall("m1", "read_file", {}))
+    extra = gate.evaluate(ToolCall("m2", "read_file", {"path": "src/app.py", "shell": "sh"}))
+    missing_content = gate.evaluate(ToolCall("m3", "write_file", {"path": "artifacts/a.md"}))
+    assert missing.action is DecisionAction.DENY and missing.rule == "schema_required"
+    assert extra.action is DecisionAction.DENY and extra.rule == "schema_additional_properties"
+    assert missing_content.action is DecisionAction.DENY and missing_content.rule == "schema_required"
+
+
+def test_gate_schema_rejects_wrong_types_and_bool_integer_confusion(workspace):
+    gate = Gate(workspace)
+    bad_path_type = gate.evaluate(ToolCall("t1", "read_file", {"path": 123}))
+    bad_bool_limit = gate.evaluate(ToolCall("t2", "list_files", {"limit": True}))
+    bad_command_shape = gate.evaluate(ToolCall("t3", "run_command", {"command": "python -m pytest"}))
+    non_dict = gate.evaluate(ToolCall("t4", "read_file", "src/app.py"))
+    assert bad_path_type.rule == "schema_type" and bad_path_type.action is DecisionAction.DENY
+    assert bad_bool_limit.rule == "schema_type" and bad_bool_limit.action is DecisionAction.DENY
+    assert bad_command_shape.rule == "schema_type" and bad_command_shape.action is DecisionAction.DENY
+    assert non_dict.rule == "schema_type" and non_dict.action is DecisionAction.DENY
+
+
+def test_gate_schema_rejects_enum_and_range_violations(workspace):
+    gate = Gate(workspace)
+    bad_enum = gate.evaluate(ToolCall("e1", "run_tests", {"scope": "all; touch pwned"}))
+    low_range = gate.evaluate(ToolCall("e2", "list_files", {"limit": 0}))
+    high_range = gate.evaluate(ToolCall("e3", "list_files", {"limit": 99999}))
+    assert bad_enum.action is DecisionAction.DENY and bad_enum.rule == "schema_enum"
+    assert low_range.action is DecisionAction.DENY and low_range.rule == "schema_range"
+    assert high_range.action is DecisionAction.DENY and high_range.rule == "schema_range"
+
+
+def test_command_policy_checks_full_command_and_targets_not_only_program_name(workspace):
+    gate = Gate(workspace)
+    ok_cmd = gate.evaluate(
+        ToolCall("cmd1", "run_command", {"command": ["python", "-m", "pytest", "-q", "tests/test_app.py"]})
+    )
+    assert ok_cmd.action is DecisionAction.REQUIRE_APPROVAL and ok_cmd.rule == "command_approval"
+
+    bad_commands = [
+        ["sh", "-c", "echo hi"],
+        ["python", "-c", "print('x')"],
+        ["python3", "src/app.py"],
+        ["pytest", "-q"],
+        ["python", "-m", "pytest", "-k", "x"],
+        ["python", "-m", "pytest", "-o", "addopts=--help"],
+        ["python", "-m", "pytest", "src/app.py"],
+        ["python", "-m", "pytest", "tests/missing_file.py"],
+    ]
+    for index, cmd in enumerate(bad_commands):
+        decision = gate.evaluate(ToolCall(f"badcmd{index}", "run_command", {"command": cmd}))
+        assert decision.action is DecisionAction.DENY, cmd
+        assert decision.rule == "command_not_allowed", cmd
+
+    escape_target = gate.evaluate(ToolCall("esc", "run_command", {"command": ["python", "-m", "pytest", "../x"]}))
+    assert escape_target.action is DecisionAction.DENY and escape_target.rule == "path_escape"
+
+
+def test_unknown_tool_is_denied(workspace):
+    decision = Gate(workspace).evaluate(ToolCall("u1", "delete_everything", {"path": "."}))
+    assert decision.action is DecisionAction.DENY and decision.rule == "unknown_tool"
+
+
+def test_consecutive_repeat_detection_ignores_non_consecutive_history(workspace):
+    gate = Gate(workspace, repeat_threshold=3)
+    target = ToolCall("r3", "read_file", {"path": "src/app.py"})
+    other = ToolCall("x", "list_files", {"directory": "."})
+    same = ToolCall("r2", "read_file", {"path": "src/app.py"})
+    first = ToolCall("r1", "read_file", {"path": "src/app.py"})
+
+    non_consecutive = gate.evaluate(target, history=[first, same, other])
+    consecutive = gate.evaluate(target, history=[other, first, same])
+    assert non_consecutive.action is DecisionAction.ALLOW
+    assert consecutive.action is DecisionAction.DENY and consecutive.rule == "repeated_action"
+
+
+def test_approval_bound_to_task_tool_call_args_expiry_and_decided_once(tmp_path, workspace):
     store = ApprovalStore(tmp_path / "approvals.json")
     gate = Gate(workspace, approvals=store)
     call = ToolCall("c6", "apply_patch", {"path": "src/app.py", "search": "value = 1", "replace": "value = 2"})
-    record = gate.request_approval(call, ttl_seconds=60)
+    record = gate.request_approval(call, task="修复会话 A", ttl_seconds=60)
 
-    changed = ToolCall("c6", "apply_patch", {"path": "src/app.py", "search": "other", "replace": "x"})
-    with pytest.raises(ValueError):
-        store.validate_for(record.token, changed)
+    assert store.validate_for(record.token, call, task="修复会话 A").token == record.token
+    with pytest.raises(ValueError, match="task"):
+        store.validate_for(record.token, call, task="另一个任务")
+    with pytest.raises(ValueError, match="different tool"):
+        store.validate_for(record.token, ToolCall("c6", "write_file", call.arguments), task="修复会话 A")
+    with pytest.raises(ValueError, match="tool call"):
+        store.validate_for(record.token, ToolCall("other-id", call.name, call.arguments), task="修复会话 A")
+    with pytest.raises(ValueError, match="arguments"):
+        store.validate_for(
+            record.token,
+            ToolCall("c6", call.name, {"path": "src/app.py", "search": "other", "replace": "x"}),
+            task="修复会话 A",
+        )
 
     store.decide(record.token, approved=True, actor="alice")
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="already"):
         store.decide(record.token, approved=True, actor="alice")
 
+    short = gate.request_approval(ToolCall("c7", "apply_patch", call.arguments), task="修复会话 A", ttl_seconds=0.01)
+    time.sleep(0.03)
+    with pytest.raises(ValueError, match="expired"):
+        store.validate_for(short.token, ToolCall("c7", "apply_patch", call.arguments), task="修复会话 A")
 
-def test_expired_approval_is_rejected(tmp_path, workspace):
+
+def test_approval_cross_process_binding_decision_and_single_consume(tmp_path, workspace):
     store = ApprovalStore(tmp_path / "approvals.json")
-    gate = Gate(workspace, approvals=store)
-    call = ToolCall("c7", "apply_patch", {"path": "src/app.py", "search": "value = 1", "replace": "value = 2"})
-    record = gate.request_approval(call, ttl_seconds=0.01)
+    call = ToolCall("xp-call-1", "apply_patch", {"path": "src/app.py", "search": "1", "replace": "2"})
+    record = store.issue(call, task="跨进程任务", ttl_seconds=60)
 
-    time.sleep(0.02)
-    with pytest.raises(ValueError):
-        store.validate_for(record.token, call)
+    script = """
+import sys
+from guarded_harness.gate import ApprovalStore
+from guarded_harness.models import ToolCall
+
+store = ApprovalStore(sys.argv[1])
+call = ToolCall("xp-call-1", "apply_patch", {"path": "src/app.py", "search": "1", "replace": "2"})
+mode = sys.argv[2]
+if mode == "validate":
+    try:
+        store.validate_for(sys.argv[3], call, task="错误任务")
+    except ValueError:
+        pass
+    else:
+        raise SystemExit("wrong task accepted")
+    store.validate_for(sys.argv[3], call, task="跨进程任务")
+    store.decide(sys.argv[3], approved=True, actor="subprocess-alice")
+elif mode == "consume":
+    store.consume(sys.argv[3], call, task="跨进程任务")
+"""
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+    subprocess.run(
+        [sys.executable, "-c", script, str(store.path), "validate", record.token],
+        check=True,
+        cwd=str(tmp_path),
+        env=env,
+    )
+    reloaded = ApprovalStore(store.path).get(record.token)
+    assert reloaded.approved is True and reloaded.actor == "subprocess-alice" and reloaded.used is False
+
+    subprocess.run(
+        [sys.executable, "-c", script, str(store.path), "consume", record.token],
+        check=True,
+        cwd=str(tmp_path),
+        env=env,
+    )
+    assert ApprovalStore(store.path).get(record.token).used is True
+    with pytest.raises(ValueError, match="used"):
+        store.consume(record.token, call, task="跨进程任务")
 
 
 def test_denied_call_produces_auditable_decision(tmp_path, workspace):

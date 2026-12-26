@@ -1,0 +1,8 @@
+command: /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/scripts/recovery_worker.py verify-second-consume --root /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/demo_workspace --trace demo-run --token fd71de63063743e78d2a462d2988f329 --call-id w_patch
+worker_pid: 26379
+returncode: 0
+
+--- stdout ---
+WORKER_JSON={"second_consume_rejected": true, "error": "approval token already used", "worker_pid": 26379}
+
+--- stderr ---

@@ -1,0 +1,8 @@
+command: /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/scripts/recovery_worker.py resume-only --root /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/demo_scenarios/write_crash --trace crash-trace
+worker_pid: 26382
+returncode: 0
+
+--- stdout ---
+WORKER_JSON={"status_after_load": "failed", "stop_after_load": "write_intent_pending", "status": "failed", "stop_reason": "write_intent_pending", "model_calls_made": 0, "pending_write_still_recorded": true, "pending_write_tool_call_id": "crash-write-call-1", "intent_audit_count": 1, "execute_audit_count_for_crash_call": 0, "content_hash_unchanged": true, "mtime_unchanged": true, "budget": {"limits": {"max_steps": 10, "max_tool_calls": 30, "max_time_seconds": null, "max_tokens": null}, "used": {"steps": 1, "tool_calls": 1, "elapsed_seconds": 0.0135, "input_tokens": 20, "output_tokens": 10}}, "audit_chain_valid": true, "worker_pid": 26382}
+
+--- stderr ---

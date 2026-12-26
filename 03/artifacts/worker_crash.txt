@@ -1,0 +1,7 @@
+command: /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/scripts/recovery_worker.py crash-write --root /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/demo_scenarios/write_crash --trace crash-trace --init
+worker_pid: 26380
+returncode: 23
+
+--- stdout ---
+
+--- stderr ---

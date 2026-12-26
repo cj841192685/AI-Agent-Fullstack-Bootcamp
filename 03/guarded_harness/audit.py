@@ -1,4 +1,4 @@
-"""追加写入的 JSONL 审计日志，带哈希链。"""
+"""追加写入的 JSONL 审计日志，带哈希链与 fsync。"""
 
 from __future__ import annotations
 
@@ -41,9 +41,10 @@ class AuditLog:
         reason: str = "",
         args_digest: str = "",
         result: str = "",
+        extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
-            entry = {
+            entry: dict[str, Any] = {
                 "ts": time.time(),
                 "trace_id": trace_id,
                 "phase": phase.value,
@@ -55,8 +56,11 @@ class AuditLog:
                 "reason": reason,
                 "args_digest": args_digest,
                 "result": result,
-                "prev_hash": self._last_hash(),
             }
+            for key, value in (extra or {}).items():
+                if key not in entry and key != "hash" and key != "prev_hash":
+                    entry[key] = value
+            entry["prev_hash"] = self._last_hash()
             payload = json.dumps(entry, sort_keys=True, ensure_ascii=False)
             entry["hash"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             with self.path.open("a", encoding="utf-8") as handle:

@@ -9,21 +9,43 @@
       "missing test evidence: target",
       "missing test evidence: boundary",
       "missing test evidence: regression"
+    ],
+    "final_answer_tool_call_ids": [
+      "fake-final-1",
+      "fake-final-2"
+    ],
+    "final_answer_audit_decisions": [
+      "deny",
+      "deny"
     ]
   },
   {
-    "scenario": "测试通过后修改源码",
+    "scenario": "测试通过后修改源码导致旧测试证据失效",
     "status": "failed",
     "stop_reason": "completion_rejected",
     "stale_evidence": [
       "stale test evidence: target was run against a different source digest",
       "stale test evidence: boundary was run against a different source digest",
       "stale test evidence: regression was run against a different source digest"
-    ]
+    ],
+    "final_tool_call_id": "st_final_stale"
   },
   {
     "scenario": "达到最大轮数",
     "status": "failed",
-    "stop_reason": "max_steps"
+    "stop_reason": "max_steps",
+    "step_index": 2
+  },
+  {
+    "scenario": "达到最大工具调用预算",
+    "status": "failed",
+    "stop_reason": "max_tool_calls",
+    "tool_call_count": 2
+  },
+  {
+    "scenario": "连续重复动作拒绝并停止",
+    "status": "failed",
+    "stop_reason": "repeated_action",
+    "tool_call_count": 3
   }
 ]

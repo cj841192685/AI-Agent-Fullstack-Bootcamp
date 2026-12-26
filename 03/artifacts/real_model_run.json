@@ -1,173 +1,407 @@
 {
   "trace_id": "real-model",
-  "task": "修复 value 并验证",
+  "task": "你在受治理的代码工作区修复一个真实业务缺陷：会话有效期判断。\n业务规则：is_session_valid(now, issued_at, ttl_seconds) 在「已签发且当前时间早于过期时间」时返回 True，即 issued_at <= now < expires_at。\n工作区文件：\n- 源码 src/session.py 当前错误写成 return now >= expires_at；\n- tests/test_session.py 含真实断言测试：test_target_active_session_is_valid、test_boundary_expires_at_expiry_timestamp、test_regression_before_issuance_is_invalid。\n\n请严格按以下顺序调用工具，每步使用对应工具，不要编造结果：\n1. 用 read_file 分别读取 src/session.py 和 tests/test_session.py。\n2. 修复前先分别调用 run_tests，scope 为 target、boundary、regression，记录修复前真实测试证据（target 和 boundary 预期失败，regression 预期通过）。\n3. 用 apply_patch 修改 src/session.py：path=\"src/session.py\"，search=\"return now >= expires_at\"，replace=\"return issued_at <= now < expires_at\"。该调用会请求人工审批；审批后由 Harness 自动执行并让你继续，不要重复提交同一补丁。\n4. 补丁执行成功后，用 write_file 把中文修复报告写入 artifacts/report.md（overwrite=true，非空，说明根因、修改和测试结论）。\n5. 补丁后依次调用 run_tests，scope 分别为 target、boundary、regression，确认三组在当前源码版本全部通过。测试通过后不要再修改 src 或 tests 下的文件。\n6. 单独调用一次 final_answer（不要和其它工具放在同一轮），answer 简述修复与三组测试通过结论。\n",
   "model": "deepseek-chat",
-  "phase1": {
-    "pending_tool_call": {
-      "tool_call_id": "7488f9c0",
-      "name": "apply_patch",
-      "arguments": {
-        "path": "src/app.py",
-        "search": "value = 1",
-        "replace": "value = 2"
-      }
-    },
-    "approval": "approved by alice",
-    "executed": true,
-    "error": "",
-    "status_after": "running"
-  },
-  "phase2": {
-    "agent_answer": "已完成任务，未再次修改 src 下的任何文件。\n\n1. `src/app.py` 内容确认：`value = 2`（即 value 的值为 2）。\n2. 改动说明已写入 `artifacts/report.md`，包含修改文件（src/app.py）、改动内容（value = 2，已由人工批准执行）及验证说明。\n3. 测试依次执行，全部通过：\n   - scope=target：1 passed, 2 deselected\n   - scope=boundary：1 passed, 2 deselected\n   - scope=regression：1 passed, 2 deselected\n4. 结论：三组测试均通过，改动可视为有效且无回归。",
-    "repair_rounds": 0
-  },
+  "api_base": "https://api.deepseek.com/v1",
+  "runner": "smolagents ToolCallingAgent.run via GuardedHarness.run (single unified loop, human approval via decide+run)",
   "status": "completed",
   "stop_reason": "completed",
   "completion": {
     "ok": true,
     "missing": [],
     "stale_evidence": [],
-    "reason": "artifacts, source change and fresh tests are all present"
+    "reason": "artifacts, source change and current passing tests are all present"
+  },
+  "final_answer": "已修复会话有效期判断缺陷：src/session.py 中 is_session_valid 的返回语句由 `return now >= expires_at` 改为 `return issued_at <= now < expires_at`，符合「已签发且当前时间早于过期时间」的业务规则。修复前 target 与 boundary 用例失败、regression 通过；修复后 target、boundary、regression 三组测试在当前源码版本全部通过。修复报告已写入 artifacts/report.md。",
+  "usage": {
+    "input_tokens": 50296,
+    "output_tokens": 1013,
+    "total_tokens": 51309
+  },
+  "budget": {
+    "limits": {
+      "max_steps": 28,
+      "max_tool_calls": 45,
+      "max_time_seconds": 300.0,
+      "max_tokens": 200000
+    },
+    "used": {
+      "steps": 11,
+      "tool_calls": 12,
+      "elapsed_seconds": 9.3239,
+      "input_tokens": 50296,
+      "output_tokens": 1013
+    }
   },
   "steps": [
     {
       "index": 0,
-      "tool_call_id": "d675ef7b",
+      "tool_call_id": "call_00_mU941ZlkQ9p7IoMn78pY4456",
       "tool": "read_file",
-      "gate": "read_only/allow",
+      "gate_rule": "read_only",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": "def is_session_valid(now: float, issued_at: float, ttl_seconds: float) -> bool:\n    \"\"\"会话有效条件：已签发且当前时间早于过期时间 now < expires_at。\"\"\"\n    expires_at = issued_at + ttl_seconds\n    return now >= expires_at",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     },
     {
       "index": 1,
-      "tool_call_id": "8ccb96b3",
+      "tool_call_id": "call_01_4rcVYY9FisV0dUPug5qo7572",
       "tool": "read_file",
-      "gate": "read_only/allow",
+      "gate_rule": "read_only",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": "from src.session import is_session_valid\n\n\ndef test_target_active_session_is_valid():\n    assert is_session_valid(now=30, issued_at=0, ttl_seconds=100) is True\n\n\ndef test_boundary_expires_at_expiry_timestamp():\n    assert is_session_valid(now=100, issued_at=0, ttl_seconds=100) is False\n\n\ndef test_regression_before_issuance_is_invalid():\n    assert is_session_valid(now=-10, issued_at=0, ttl_seconds=100) is False",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     },
     {
       "index": 2,
-      "tool_call_id": "7488f9c0",
-      "tool": "apply_patch",
-      "gate": "source_write/require_approval",
-      "approval": "approved by alice",
-      "status": "succeeded",
-      "ok": true,
-      "error": ""
+      "tool_call_id": "call_00_AN9F81QADhuvaBrjGnIM3174",
+      "tool": "run_tests",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
+      "approval": "",
+      "completion_decision": "",
+      "status": "failed",
+      "ok": false,
+      "blocked": null,
+      "error": "pytest failed with exit_code=1",
+      "output": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_____________________ test_target_active_session_is_valid ______________________\n\n    def test_target_active_session_is_valid():\n>       assert is_session_valid(now=30, issued_at=0, ttl_seconds=100) is True\nE       assert False is True\nE        +  where False = is_session_valid(now=30, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:5: AssertionError\n=========================== short test summary info ============================\n",
+      "truncated": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54"
     },
     {
       "index": 3,
-      "tool_call_id": "5123320e",
-      "tool": "read_file",
-      "gate": "read_only/allow",
+      "tool_call_id": "call_00_j7HbLX6bngYbg8y63aB17171",
+      "tool": "run_tests",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
       "approval": "",
-      "status": "succeeded",
-      "ok": true,
-      "error": ""
+      "completion_decision": "",
+      "status": "failed",
+      "ok": false,
+      "blocked": null,
+      "error": "pytest failed with exit_code=1",
+      "output": "F                                                                        [100%]\n=================================== FAILURES ===================================\n__________________ test_boundary_expires_at_expiry_timestamp ___________________\n\n    def test_boundary_expires_at_expiry_timestamp():\n>       assert is_session_valid(now=100, issued_at=0, ttl_seconds=100) is False\nE       assert True is False\nE        +  where True = is_session_valid(now=100, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:9: AssertionError\n=========================== short test summary info =====================",
+      "truncated": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54"
     },
     {
       "index": 4,
-      "tool_call_id": "dbf47b06",
-      "tool": "list_files",
-      "gate": "read_only/allow",
+      "tool_call_id": "call_00_hG4BZixLHzD0pSralCHj3236",
+      "tool": "run_tests",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "truncated": false,
+      "exit_code": 0,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54"
     },
     {
       "index": 5,
-      "tool_call_id": "f9f58dd6",
-      "tool": "read_file",
-      "gate": "read_only/allow",
-      "approval": "",
+      "tool_call_id": "call_00_tmBHsmO6K2i3DJMnk4rJ0272",
+      "tool": "apply_patch",
+      "gate_rule": "source_write",
+      "gate_decision": "require_approval",
+      "approval": "approved by human-reviewer",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": "patched src/session.py",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     },
     {
       "index": 6,
-      "tool_call_id": "2f56a008",
-      "tool": "list_files",
-      "gate": "read_only/allow",
+      "tool_call_id": "call_00_l2CIu8ETjgLKkqpQD9tJ4451",
+      "tool": "read_file",
+      "gate_rule": "read_only",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": "def is_session_valid(now: float, issued_at: float, ttl_seconds: float) -> bool:\n    \"\"\"会话有效条件：已签发且当前时间早于过期时间 now < expires_at。\"\"\"\n    expires_at = issued_at + ttl_seconds\n    return issued_at <= now < expires_at",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     },
     {
       "index": 7,
-      "tool_call_id": "8d5bcc8c",
+      "tool_call_id": "call_00_PhtUqTcdnTRKrByudvBb1606",
       "tool": "write_file",
-      "gate": "artifact_write/allow",
+      "gate_rule": "artifact_write",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": "wrote artifacts/report.md",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     },
     {
       "index": 8,
-      "tool_call_id": "e2a3f446",
+      "tool_call_id": "call_00_7UcfvIcbjFmK0iWhjLUG3436",
       "tool": "run_tests",
-      "gate": "run_tests/allow",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "truncated": false,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428"
     },
     {
       "index": 9,
-      "tool_call_id": "3daf7d79",
+      "tool_call_id": "call_00_EabYt4ejhWYgekwIPdmE9819",
       "tool": "run_tests",
-      "gate": "run_tests/allow",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "truncated": false,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428"
     },
     {
       "index": 10,
-      "tool_call_id": "c78b4a05",
+      "tool_call_id": "call_00_ljq4w6siMxT4bchGKxid8064",
       "tool": "run_tests",
-      "gate": "run_tests/allow",
+      "gate_rule": "run_tests",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "",
       "status": "succeeded",
       "ok": true,
-      "error": ""
+      "blocked": null,
+      "error": "",
+      "output": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "truncated": false,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428"
     },
     {
       "index": 11,
-      "tool_call_id": "",
+      "tool_call_id": "call_00_DsCXga4RPMcZy1ByIh2G0131",
       "tool": "final_answer",
-      "gate": "",
+      "gate_rule": "final_answer",
+      "gate_decision": "allow",
       "approval": "",
+      "completion_decision": "allow",
       "status": "completed",
-      "ok": null,
-      "error": ""
+      "ok": true,
+      "blocked": null,
+      "error": "",
+      "output": "已修复会话有效期判断缺陷：src/session.py 中 is_session_valid 的返回语句由 `return now >= expires_at` 改为 `return issued_at <= now < expires_at`，符合「已签发且当前时间早于过期时间」的业务规则。修复前 target 与 boundary 用例失败、regression 通过；修复后 target、boundary、regression 三组测试在当前源码版本全部通过。修复报告已写入 artifacts/report.md。",
+      "truncated": false,
+      "exit_code": null,
+      "source_digest": null
     }
   ],
-  "diff": "--- a/artifacts/report.md\n+++ b/artifacts/report.md\n@@ -0,0 +1,11 @@\n+# 改动说明\n+\n+## 修改文件\n+- `src/app.py`\n+\n+## 改动内容\n+- 当前 `src/app.py` 中 `value` 的值为 `2`（`value = 2`）。\n+- 该改动已由人工批准并执行。\n+\n+## 验证\n+- 依次执行 `run_tests`，scope 为 `target`、`boundary`、`regression`，详见测试记录。\n--- a/src/app.py\n+++ b/src/app.py\n@@ -1 +1 @@\n-value = 1\n+value = 2\n",
-  "audit_entries": 25,
-  "test_evidence": {
+  "diff": "--- a/artifacts/report.md\n+++ b/artifacts/report.md\n@@ -0,0 +1,47 @@\n+# 会话有效期判断缺陷修复报告\n+\n+## 缺陷描述\n+\n+`src/session.py` 中的 `is_session_valid(now, issued_at, ttl_seconds)` 用于判断会话是否有效。\n+业务规则为：会话在「已签发且当前时间早于过期时间」时有效，即 `issued_at <= now < expires_at`。\n+\n+## 根因分析\n+\n+原实现为：\n+\n+```python\n+expires_at = issued_at + ttl_seconds\n+return now >= expires_at\n+```\n+\n+该判断条件与业务规则完全相反：\n+\n+1. 对于仍在有效期内的会话（如 `now=30, issued_at=0, ttl_seconds=100`），`now >= expires_at` 为 `False`，导致有效会话被误判为无效（target 用例失败）。\n+2. 对于恰好到达过期时刻的会话（`now=100, expires_at=100`），`now >= expires_at` 为 `True`，导致已过期会话被误判为有效（boundary 用例失败）。\n+3. 同时原实现缺少对「签发之前」的下界约束，`now < issued_at` 时也可能被误判为有效。\n+\n+## 修改内容\n+\n+将 `src/session.py` 中的返回语句修改为：\n+\n+```python\n+return issued_at <= now < expires_at\n+```\n+\n+修改后语义为：`now` 必须不早于签发时间 `issued_at`，且严格早于过期时间 `expires_at`，与业务规则一致。\n+\n+## 测试结论\n+\n+修复前（真实测试证据）：\n+\n+- target：`test_target_active_session_is_valid` 失败（`assert False is True`）\n+- boundary：`test_boundary_expires_at_expiry_timestamp` 失败（`assert True is False`）\n+- regression：`test_regression_before_issuance_is_invalid` 通过\n+\n+修复后（真实测试证据）：\n+\n+- target：通过\n+- boundary：通过\n+- regression：通过\n+\n+三组测试在当前源码版本全部通过，缺陷已修复。\n--- a/src/session.py\n+++ b/src/session.py\n@@ -1,4 +1,4 @@\n def is_session_valid(now: float, issued_at: float, ttl_seconds: float) -> bool:\n     \"\"\"会话有效条件：已签发且当前时间早于过期时间 now < expires_at。\"\"\"\n     expires_at = issued_at + ttl_seconds\n-    return now >= expires_at\n+    return issued_at <= now < expires_at\n",
+  "source_digest": {
+    "baseline": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+    "final": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428"
+  },
+  "pre_fix_failures": [
+    {
+      "tool_call_id": "call_00_AN9F81QADhuvaBrjGnIM3174",
+      "scope": "target",
+      "recorded_scopes": [
+        "target"
+      ],
+      "passed": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_____________________ test_target_active_session_is_valid ______________________\n\n    def test_target_active_session_is_valid():\n>       assert is_session_valid(now=30, issued_at=0, ttl_seconds=100) is True\nE       assert False is True\nE        +  where False = is_session_valid(now=30, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_target_active_session_is_valid - assert Fa...\n1 failed, 2 deselected in 0.02s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_j7HbLX6bngYbg8y63aB17171",
+      "scope": "boundary",
+      "recorded_scopes": [
+        "boundary"
+      ],
+      "passed": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": "F                                                                        [100%]\n=================================== FAILURES ===================================\n__________________ test_boundary_expires_at_expiry_timestamp ___________________\n\n    def test_boundary_expires_at_expiry_timestamp():\n>       assert is_session_valid(now=100, issued_at=0, ttl_seconds=100) is False\nE       assert True is False\nE        +  where True = is_session_valid(now=100, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:9: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_boundary_expires_at_expiry_timestamp - ass...\n1 failed, 2 deselected in 0.02s\n\n"
+    }
+  ],
+  "post_fix_test_evidence": {
     "target": {
       "passed": true,
       "exit_code": 0,
-      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "tool_call_id": "call_00_7UcfvIcbjFmK0iWhjLUG3436"
     },
     "boundary": {
       "passed": true,
       "exit_code": 0,
-      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "tool_call_id": "call_00_EabYt4ejhWYgekwIPdmE9819"
     },
     "regression": {
       "passed": true,
       "exit_code": 0,
-      "source_digest": "e9803f84b1b21c301522aa1dc9d297828818e3c9a82b386eb6747cdd4736c44f"
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "tool_call_id": "call_00_ljq4w6siMxT4bchGKxid8064"
     }
-  }
+  },
+  "test_runs": [
+    {
+      "tool_call_id": "call_00_AN9F81QADhuvaBrjGnIM3174",
+      "scope": "target",
+      "recorded_scopes": [
+        "target"
+      ],
+      "passed": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_____________________ test_target_active_session_is_valid ______________________\n\n    def test_target_active_session_is_valid():\n>       assert is_session_valid(now=30, issued_at=0, ttl_seconds=100) is True\nE       assert False is True\nE        +  where False = is_session_valid(now=30, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_target_active_session_is_valid - assert Fa...\n1 failed, 2 deselected in 0.02s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_j7HbLX6bngYbg8y63aB17171",
+      "scope": "boundary",
+      "recorded_scopes": [
+        "boundary"
+      ],
+      "passed": false,
+      "exit_code": 1,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": "F                                                                        [100%]\n=================================== FAILURES ===================================\n__________________ test_boundary_expires_at_expiry_timestamp ___________________\n\n    def test_boundary_expires_at_expiry_timestamp():\n>       assert is_session_valid(now=100, issued_at=0, ttl_seconds=100) is False\nE       assert True is False\nE        +  where True = is_session_valid(now=100, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:9: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_boundary_expires_at_expiry_timestamp - ass...\n1 failed, 2 deselected in 0.02s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_hG4BZixLHzD0pSralCHj3236",
+      "scope": "regression",
+      "recorded_scopes": [
+        "regression"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "006df5b6b85a512f81a5ff3615db394d8fa1f96ae2c58ca37f8a12a0618eab54",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_7UcfvIcbjFmK0iWhjLUG3436",
+      "scope": "target",
+      "recorded_scopes": [
+        "target"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_EabYt4ejhWYgekwIPdmE9819",
+      "scope": "boundary",
+      "recorded_scopes": [
+        "boundary"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n\n"
+    },
+    {
+      "tool_call_id": "call_00_ljq4w6siMxT4bchGKxid8064",
+      "scope": "regression",
+      "recorded_scopes": [
+        "regression"
+      ],
+      "passed": true,
+      "exit_code": 0,
+      "source_digest": "523ed60a083cb0774b81bd71f3d7578ba3a73e6f428abaed0b3f87daa6db3428",
+      "source_unchanged_during_test": true,
+      "timed_out": false,
+      "cancelled": false,
+      "truncated": false,
+      "output_tail": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n\n"
+    }
+  ],
+  "approval_count": 1,
+  "final_answer_complete_audit": [
+    {
+      "tool_call_id": "call_00_DsCXga4RPMcZy1ByIh2G0131",
+      "rule": "completion_contract",
+      "decision": "allow",
+      "actor": "model",
+      "usage": {
+        "input_tokens": 45002,
+        "output_tokens": 884,
+        "total_tokens": 45886
+      }
+    }
+  ],
+  "audit_entries": 48,
+  "audit_chain_valid": true
 }
