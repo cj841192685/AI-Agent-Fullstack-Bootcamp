@@ -1,0 +1,284 @@
+{
+  "embedding": {
+    "model": "BAAI/bge-small-zh-v1.5",
+    "dim": 512,
+    "real_embedding": true
+  },
+  "initial": {
+    "manifest": {
+      "embedding_model": "BAAI/bge-small-zh-v1.5",
+      "embedding_dim": 512,
+      "documents": 9,
+      "nodes": 30,
+      "corpus_hashes": {
+        "app/auth.py": "6f62febaf33bf1292fee20dadf55c8c59ca92589f09bd5b20d90ca1867889442",
+        "app/config.py": "b8ca51f475a15369ba3574ddd6d05f5f24c91417b813dd9edfeed9065e47a4f4",
+        "app/session.py": "9eec7917294a60b522ed758edabdabca6e56f50299837772781453eedbfc2c94",
+        "docs/faq.md": "c28750172fb917b2b78da56a9f8649858b9d8a62c1f324f49ea0554f456944c2",
+        "docs/payment-session.md": "9354416930cfcb249a9662ce965c59853735b2d9812fe10cb6654f59b3b3dfdd",
+        "docs/session-rules.md": "bfa3dbaa5c7b1df408032cc94bb23745ddc5afaa0aa10b3eefb7afab6c4bccdb",
+        "docs/testing-guide.md": "524507aed1aae8a685618d78f546003a45f7b93adb37435728edb668f5b8cb2c",
+        "history/2026-09-12-expiry-bug.md": "776a7b5696632034a89ebeea0459e2924d84192a6221cd2eb65ac1e93d9b8f81",
+        "history/2026-10-06-logout-request.md": "384966abf95c71f7f9b7c23df237169754ef4aef7609da23d8b7f4e400fc9df5"
+      },
+      "node_ids": [
+        "e539fa9a913d8e4e",
+        "00c38fb053075a88",
+        "338b1887b40e603e",
+        "53dd1ab263cc04b5",
+        "e1f2e22f87a9cc14",
+        "ae929a60598e6daa",
+        "79e6a1aff9d0986d",
+        "51f1f59a80447764",
+        "e8a80f7a2dcadf13",
+        "8b0d9eb5c3fe9d54",
+        "5558e361b463c607",
+        "c682e7c7d9919bae",
+        "2a110d3baaceba51",
+        "ade4cdebb7db6224",
+        "90121c21a47370fa",
+        "02bb84b96a90b5b2",
+        "85ba636c3d5b0fc2",
+        "b9daf51e1791d0b2",
+        "1207f383ed717aad",
+        "11e501bab6ed989f",
+        "4eee7f1304e10f9f",
+        "dd1a923835f6945c",
+        "699e8f5a97abb34f",
+        "e81c8f2c0871c46e",
+        "9f81073d8ef7f457",
+        "e9451ae80e711f56",
+        "30684ced353b68d1",
+        "a061034f45c08fe6",
+        "753216ba87d15858",
+        "776604152fe7518e"
+      ],
+      "sample": {
+        "text": "\"\"\"登录与退出的入口。\n\n本模块负责令牌的生命周期：签发、校验、续期、失效。\n退出登录功能尚未实现，见 logout() 的 TODO。\n\"\"\"\n\nfrom __future__ import annotations\n\nimport hashlib\nimport hmac\nimport secrets\nimport time\n\nfrom .session import SESSION_TTL_SECONDS, is_session_valid, refresh_expiry",
+        "source": "app/auth.py",
+        "heading": "(源码文件)",
+        "node_id": "e539fa9a913d8e4e"
+      }
+    },
+    "three": {
+      "vector": [
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "app/session.py § (源码文件)",
+        "docs/session-rules.md § 登录会话有效期规则",
+        "docs/payment-session.md § 与登录会话的区别"
+      ],
+      "bm25": [
+        "app/config.py § (源码文件)",
+        "docs/payment-session.md § 与登录会话的区别",
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "docs/faq.md § 用户反馈\"登录状态老是掉\""
+      ],
+      "hybrid": [
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "app/session.py § (源码文件)",
+        "docs/payment-session.md § 与登录会话的区别",
+        "docs/session-rules.md § 登录会话有效期规则"
+      ]
+    },
+    "llm": {
+      "answer": "登录会话的有效期为 30 分钟 [1][3][4]。计时从签发时刻开始，30 分钟后到期 [1]；空闲会话不自动续期，需由用户请求触发刷新 [1]。",
+      "citations": [
+        {
+          "index": 1,
+          "source": "docs/session-rules.md § 有效期长度",
+          "file": "docs/session-rules.md",
+          "heading": "有效期长度"
+        },
+        {
+          "index": 3,
+          "source": "app/session.py § (源码文件)",
+          "file": "app/session.py",
+          "heading": "(源码文件)"
+        },
+        {
+          "index": 4,
+          "source": "docs/payment-session.md § 与登录会话的区别",
+          "file": "docs/payment-session.md",
+          "heading": "与登录会话的区别"
+        }
+      ],
+      "usage": {
+        "completion_tokens": 45,
+        "prompt_tokens": 411,
+        "total_tokens": 456,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "safety_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": null,
+          "cache_write_tokens": null,
+          "cached_tokens": 256,
+          "image_tokens": null,
+          "text_tokens": null
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 155
+      },
+      "model_returned": "deepseek-flash"
+    }
+  },
+  "changed_files": [
+    "app/session.py",
+    "docs/faq.md",
+    "docs/payment-session.md",
+    "docs/session-rules.md",
+    "docs/testing-guide.md",
+    "history/2026-10-06-logout-request.md"
+  ],
+  "stale_checks": {
+    "old_30min_node_ids_absent": true,
+    "bm25_nodes_have_no_30min": true,
+    "vector_docstore_has_no_30min": true,
+    "manifest_matches_new_corpus": true
+  },
+  "after": {
+    "manifest": {
+      "embedding_model": "BAAI/bge-small-zh-v1.5",
+      "embedding_dim": 512,
+      "documents": 9,
+      "nodes": 30,
+      "corpus_hashes": {
+        "app/auth.py": "6f62febaf33bf1292fee20dadf55c8c59ca92589f09bd5b20d90ca1867889442",
+        "app/config.py": "b8ca51f475a15369ba3574ddd6d05f5f24c91417b813dd9edfeed9065e47a4f4",
+        "app/session.py": "450cbfb41cb068c2d1a053bb0e0e4b93f560c4d9b9153e1499598c2dea98ecad",
+        "docs/faq.md": "05e6ac57128599f368789c9e0753ce164da08546a3913e6e942198207e26ced7",
+        "docs/payment-session.md": "abfa08e54c3129ceab433f071f50eb7879a1ea9060b6dea6787b1462b760bab9",
+        "docs/session-rules.md": "b7870a70d167516fa18d9e7083465d63b94c5bd10a5b0bd18134b94ae5a32051",
+        "docs/testing-guide.md": "1e390cfde212e693855259f1f2770799c92dc46b882ebab209f00ac426a3d6ed",
+        "history/2026-09-12-expiry-bug.md": "776a7b5696632034a89ebeea0459e2924d84192a6221cd2eb65ac1e93d9b8f81",
+        "history/2026-10-06-logout-request.md": "a342a4505c643dd5b97d81682846004a345919d154e6022df7e9410b7c877666"
+      },
+      "node_ids": [
+        "e539fa9a913d8e4e",
+        "00c38fb053075a88",
+        "9ab6bcc8e07d39fa",
+        "53dd1ab263cc04b5",
+        "040f2dd4fb9e5d8e",
+        "ae929a60598e6daa",
+        "79e6a1aff9d0986d",
+        "51f1f59a80447764",
+        "e8a80f7a2dcadf13",
+        "8b0d9eb5c3fe9d54",
+        "072a0576365edb0b",
+        "c682e7c7d9919bae",
+        "de8ad674c68712c5",
+        "ade4cdebb7db6224",
+        "970ac974cb395dfd",
+        "02bb84b96a90b5b2",
+        "85ba636c3d5b0fc2",
+        "b9daf51e1791d0b2",
+        "abeb1bc3afd06f9b",
+        "11e501bab6ed989f",
+        "4eee7f1304e10f9f",
+        "dd1a923835f6945c",
+        "699e8f5a97abb34f",
+        "e81c8f2c0871c46e",
+        "9f81073d8ef7f457",
+        "e9451ae80e711f56",
+        "83f4426e218acc1c",
+        "a061034f45c08fe6",
+        "753216ba87d15858",
+        "776604152fe7518e"
+      ],
+      "sample": {
+        "text": "\"\"\"登录与退出的入口。\n\n本模块负责令牌的生命周期：签发、校验、续期、失效。\n退出登录功能尚未实现，见 logout() 的 TODO。\n\"\"\"\n\nfrom __future__ import annotations\n\nimport hashlib\nimport hmac\nimport secrets\nimport time\n\nfrom .session import SESSION_TTL_SECONDS, is_session_valid, refresh_expiry",
+        "source": "app/auth.py",
+        "heading": "(源码文件)",
+        "node_id": "e539fa9a913d8e4e"
+      }
+    },
+    "three": {
+      "vector": [
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "app/session.py § (源码文件)",
+        "docs/session-rules.md § 登录会话有效期规则",
+        "docs/payment-session.md § 与登录会话的区别"
+      ],
+      "bm25": [
+        "app/config.py § (源码文件)",
+        "docs/payment-session.md § 与登录会话的区别",
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "docs/faq.md § 用户反馈\"登录状态老是掉\""
+      ],
+      "hybrid": [
+        "docs/session-rules.md § 有效期长度",
+        "docs/payment-session.md § 有效期长度",
+        "app/session.py § (源码文件)",
+        "docs/payment-session.md § 与登录会话的区别",
+        "docs/session-rules.md § 登录会话有效期规则"
+      ]
+    },
+    "llm": {
+      "answer": "登录会话的有效期为 20 分钟 [1][3][4]。计时从签发时刻开始，20 分钟后到期 [1]；空闲会话不自动续期，需由用户请求触发刷新 [1]。注意支付会话为 5 分钟，两者不同 [2][4]。",
+      "citations": [
+        {
+          "index": 1,
+          "source": "docs/session-rules.md § 有效期长度",
+          "file": "docs/session-rules.md",
+          "heading": "有效期长度"
+        },
+        {
+          "index": 2,
+          "source": "docs/payment-session.md § 有效期长度",
+          "file": "docs/payment-session.md",
+          "heading": "有效期长度"
+        },
+        {
+          "index": 3,
+          "source": "app/session.py § (源码文件)",
+          "file": "app/session.py",
+          "heading": "(源码文件)"
+        },
+        {
+          "index": 4,
+          "source": "docs/payment-session.md § 与登录会话的区别",
+          "file": "docs/payment-session.md",
+          "heading": "与登录会话的区别"
+        }
+      ],
+      "usage": {
+        "completion_tokens": 61,
+        "prompt_tokens": 411,
+        "total_tokens": 472,
+        "completion_tokens_details": {
+          "accepted_prediction_tokens": null,
+          "audio_tokens": null,
+          "reasoning_tokens": 0,
+          "rejected_prediction_tokens": null,
+          "text_tokens": null,
+          "safety_tokens": 0
+        },
+        "prompt_tokens_details": {
+          "audio_tokens": null,
+          "cache_write_tokens": null,
+          "cached_tokens": 256,
+          "image_tokens": null,
+          "text_tokens": null
+        },
+        "prompt_cache_hit_tokens": 256,
+        "prompt_cache_miss_tokens": 155
+      },
+      "model_returned": "deepseek-flash"
+    }
+  },
+  "screenshots": [
+    "artifacts/task2/01_建库结果.png",
+    "artifacts/task2/02_查询对比与回答.png",
+    "artifacts/task2/03_更新后的回答.png"
+  ]
+}

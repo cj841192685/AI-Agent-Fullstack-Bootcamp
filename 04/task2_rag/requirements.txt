@@ -1,0 +1,7 @@
+llama-index-core==0.14.25
+fastembed==0.8.1
+jieba==0.42.1
+rank_bm25==0.2.2
+pytest>=9
+pillow>=11
+openai>=1.0

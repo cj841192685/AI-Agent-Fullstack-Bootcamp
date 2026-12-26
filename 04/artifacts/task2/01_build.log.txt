@@ -1,0 +1,25 @@
+$ build_indexes(corpus=corpus, store=storage)
+Embedding 模型：BAAI/bge-small-zh-v1.5 · 真实向量维度 = 512
+读取文档数 = 9 · 分块节点数 = 30
+已保存文件：default__vector_store.json (350953 bytes)、bm25.pkl (13681 bytes)
+重新从磁盘 load_indexes 成功：BM25 节点数 = 30
+
+带来源的分块样例：
+  node_id = e539fa9a913d8e4e
+  来源 = app/auth.py § (源码文件)
+  正文 = """登录与退出的入口。
+
+本模块负责令牌的生命周期：签发、校验、续期、失效。
+退出登录功能尚未实现，见 logout() 的 TODO。
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import secrets
+import time
+
+from .session import SESSION_TTL_SECONDS, is_session_valid, refresh_expiry
+
+两路索引基于同一批节点：BM25 节点数 = 向量索引节点数 = 30
