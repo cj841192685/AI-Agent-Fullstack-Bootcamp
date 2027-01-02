@@ -22,10 +22,9 @@ from app.schemas import (
 router = APIRouter()
 
 
-async def limited_identity(
+async def concurrency_identity(
     request: Request, identity: Annotated[str, Depends(authenticate)]
 ) -> AsyncIterator[str]:
-    await request.app.state.rate_limiter.check(identity)
     await request.app.state.concurrency_limiter.acquire()
     try:
         yield identity
@@ -33,17 +32,16 @@ async def limited_identity(
         request.app.state.concurrency_limiter.release()
 
 
-Identity = Annotated[str, Depends(limited_identity)]
+Identity = Annotated[str, Depends(concurrency_identity)]
 
 
 @router.post("/v1/chat/completions")
 async def chat_completions(payload: ChatCompletionRequest, request: Request, identity: Identity):
-    body, prompt_meta = await request.app.state.gateway.prepare_body(
-        "chat", payload.model_dump(exclude_none=True), payload.gateway_prompt
-    )
+    await request.app.state.rate_limiter.check(identity, payload.model)
+    body = payload.model_dump(exclude_none=True)
     if payload.stream:
         iterator, request_id = await request.app.state.gateway.stream(
-            "chat", body, identity, prompt_meta, request
+            "chat", body, identity, (None, None), request
         )
         return StreamingResponse(
             iterator,
@@ -54,18 +52,17 @@ async def chat_completions(payload: ChatCompletionRequest, request: Request, ide
                 "X-Accel-Buffering": "no",
             },
         )
-    result, request_id = await request.app.state.gateway.call_json("chat", body, identity, prompt_meta)
+    result, request_id = await request.app.state.gateway.call_json("chat", body, identity, (None, None))
     return JSONResponse(result, headers={"X-Request-ID": request_id})
 
 
 @router.post("/v1/responses")
 async def responses(payload: ResponsesRequest, request: Request, identity: Identity):
-    body, prompt_meta = await request.app.state.gateway.prepare_body(
-        "responses", payload.model_dump(exclude_none=True), payload.gateway_prompt
-    )
+    await request.app.state.rate_limiter.check(identity, payload.model)
+    body = payload.model_dump(exclude_none=True)
     if payload.stream:
         iterator, request_id = await request.app.state.gateway.stream(
-            "responses", body, identity, prompt_meta, request
+            "responses", body, identity, (None, None), request
         )
         return StreamingResponse(
             iterator,
@@ -76,7 +73,7 @@ async def responses(payload: ResponsesRequest, request: Request, identity: Ident
                 "X-Accel-Buffering": "no",
             },
         )
-    result, request_id = await request.app.state.gateway.call_json("responses", body, identity, prompt_meta)
+    result, request_id = await request.app.state.gateway.call_json("responses", body, identity, (None, None))
     return JSONResponse(result, headers={"X-Request-ID": request_id})
 
 

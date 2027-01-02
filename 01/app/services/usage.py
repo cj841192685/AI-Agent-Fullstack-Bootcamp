@@ -1,13 +1,54 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Any
 
 import aiosqlite
 
 from app.config import GatewayConfig
+
+_USAGE_COLUMNS = (
+    "request_id",
+    "api_key_hash",
+    "endpoint",
+    "requested_model",
+    "provider",
+    "upstream_model",
+    "stream",
+    "status",
+    "status_code",
+    "input_tokens",
+    "output_tokens",
+    "cached_tokens",
+    "reasoning_tokens",
+    "cost_usd",
+    "latency_ms",
+    "first_token_ms",
+    "retries",
+    "fallbacks",
+    "error_type",
+    "error_message",
+    "prompt_id",
+    "prompt_version",
+    "metadata_json",
+)
+
+
+class UsageStatus(str, Enum):
+    SUCCESS = "success"
+    ERROR = "error"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class TokenUsage:
+    input_tokens: int | None
+    output_tokens: int | None
+    cached_tokens: int | None
+    reasoning_tokens: int | None
 
 
 @dataclass
@@ -19,11 +60,12 @@ class UsageEvent:
     provider: str | None = None
     upstream_model: str | None = None
     stream: bool = False
-    status: str = "success"
+    status: UsageStatus = UsageStatus.SUCCESS
     status_code: int = 200
-    input_tokens: int = 0
-    output_tokens: int = 0
-    cached_tokens: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cached_tokens: int | None = None
+    reasoning_tokens: int | None = None
     cost_usd: float | None = None
     latency_ms: float = 0
     first_token_ms: float | None = None
@@ -56,9 +98,10 @@ class UsageRepository:
                     stream INTEGER NOT NULL,
                     status TEXT NOT NULL,
                     status_code INTEGER NOT NULL,
-                    input_tokens INTEGER NOT NULL,
-                    output_tokens INTEGER NOT NULL,
-                    cached_tokens INTEGER NOT NULL,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER,
+                    cached_tokens INTEGER,
+                    reasoning_tokens INTEGER,
                     cost_usd REAL,
                     latency_ms REAL NOT NULL,
                     first_token_ms REAL,
@@ -72,6 +115,10 @@ class UsageRepository:
                 )
                 """
             )
+            cursor = await db.execute("PRAGMA table_info(usage_events)")
+            columns = {row[1] for row in await cursor.fetchall()}
+            if "reasoning_tokens" not in columns:
+                await db.execute("ALTER TABLE usage_events ADD COLUMN reasoning_tokens INTEGER")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_usage_created ON usage_events(created_at)")
             await db.execute("CREATE INDEX IF NOT EXISTS idx_usage_model ON usage_events(requested_model)")
             await db.execute(
@@ -89,53 +136,33 @@ class UsageRepository:
             await db.commit()
 
     def calculate_cost(
-        self, model: str, input_tokens: int, output_tokens: int, cached_tokens: int = 0
+        self, model: str, input_tokens: int, output_tokens: int, cached_tokens: int | None = None
     ) -> float | None:
         price = self.config.pricing.get(model)
         if price is None:
             return None
-        fresh_input = max(0, input_tokens - cached_tokens)
+        cached = cached_tokens or 0
+        fresh_input = max(0, input_tokens - cached)
         cached_rate = price.cached_input_per_million
         cost = fresh_input * price.input_per_million / 1_000_000
         cost += (
-            cached_tokens * (cached_rate if cached_rate is not None else price.input_per_million) / 1_000_000
+            cached * (cached_rate if cached_rate is not None else price.input_per_million) / 1_000_000
         )
         cost += output_tokens * price.output_per_million / 1_000_000
         return round(cost, 10)
 
     async def record(self, event: UsageEvent) -> None:
         values = asdict(event)
-        created_at = datetime.now(timezone.utc).isoformat()
-        metadata_json = json.dumps(values.pop("metadata"), ensure_ascii=False) if event.metadata else None
+        values["stream"] = int(values["stream"])
+        values["status"] = UsageStatus(values["status"]).value
+        metadata = values.pop("metadata")
+        values["metadata_json"] = json.dumps(metadata, ensure_ascii=False) if metadata else None
+        values["created_at"] = datetime.now(timezone.utc).isoformat()
+        columns = ("request_id", "created_at", *_USAGE_COLUMNS[1:])
+        placeholders = ", ".join("?" for _ in columns)
+        sql = f"INSERT OR REPLACE INTO usage_events ({', '.join(columns)}) VALUES ({placeholders})"
         async with aiosqlite.connect(self.database_path) as db:
-            await db.execute(
-                "INSERT OR REPLACE INTO usage_events VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (
-                    values["request_id"],
-                    created_at,
-                    values["api_key_hash"],
-                    values["endpoint"],
-                    values["requested_model"],
-                    values["provider"],
-                    values["upstream_model"],
-                    int(values["stream"]),
-                    values["status"],
-                    values["status_code"],
-                    values["input_tokens"],
-                    values["output_tokens"],
-                    values["cached_tokens"],
-                    values["cost_usd"],
-                    values["latency_ms"],
-                    values["first_token_ms"],
-                    values["retries"],
-                    values["fallbacks"],
-                    values["error_type"],
-                    values["error_message"],
-                    values["prompt_id"],
-                    values["prompt_version"],
-                    metadata_json,
-                ),
-            )
+            await db.execute(sql, tuple(values[col] for col in columns))
             await db.commit()
 
     async def recent(self, limit: int = 100) -> list[dict[str, Any]]:
@@ -182,10 +209,59 @@ class UsageRepository:
         return dict(row) if row else None
 
 
-def usage_from_payload(payload: dict[str, Any]) -> tuple[int, int, int]:
-    usage = payload.get("usage") or {}
-    input_tokens = int(usage.get("prompt_tokens", usage.get("input_tokens", 0)) or 0)
-    output_tokens = int(usage.get("completion_tokens", usage.get("output_tokens", 0)) or 0)
-    details = usage.get("prompt_tokens_details", usage.get("input_tokens_details", {})) or {}
-    cached_tokens = int(details.get("cached_tokens", 0) or 0)
-    return input_tokens, output_tokens, cached_tokens
+def usage_from_payload(payload: dict[str, Any]) -> TokenUsage:
+    usage = payload.get("usage")
+    if not isinstance(usage, dict):
+        return TokenUsage(None, None, None, None)
+    cached = None
+    for key in ("prompt_tokens_details", "input_tokens_details"):
+        details = usage.get(key)
+        if isinstance(details, dict) and details.get("cached_tokens") is not None:
+            cached = int(details["cached_tokens"])
+            break
+    if cached is None and usage.get("prompt_cache_hit_tokens") is not None:
+        cached = int(usage["prompt_cache_hit_tokens"])
+
+    reasoning = None
+    for key in ("completion_tokens_details", "output_tokens_details"):
+        details = usage.get(key)
+        if isinstance(details, dict) and details.get("reasoning_tokens") is not None:
+            reasoning = int(details["reasoning_tokens"])
+            break
+
+    return TokenUsage(
+        _first_int(usage, "prompt_tokens", "input_tokens"),
+        _first_int(usage, "completion_tokens", "output_tokens"),
+        cached,
+        reasoning,
+    )
+
+
+def add_token_usage(event: UsageEvent, usage: TokenUsage) -> None:
+    for field_name in ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens"):
+        value = getattr(usage, field_name)
+        if value is not None:
+            current = getattr(event, field_name)
+            setattr(event, field_name, value if current is None else current + value)
+
+
+def set_token_usage(event: UsageEvent, usage: TokenUsage) -> None:
+    for field_name in ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens"):
+        value = getattr(usage, field_name)
+        if value is not None:
+            setattr(event, field_name, value)
+
+
+def merge_token_usage(base: TokenUsage, newer: TokenUsage) -> TokenUsage:
+    values = {
+        name: getattr(newer, name) if getattr(newer, name) is not None else getattr(base, name)
+        for name in ("input_tokens", "output_tokens", "cached_tokens", "reasoning_tokens")
+    }
+    return replace(base, **values)
+
+
+def _first_int(mapping: dict[str, Any], *keys: str) -> int | None:
+    for key in keys:
+        if mapping.get(key) is not None:
+            return int(mapping[key])
+    return None

@@ -229,15 +229,31 @@ async def test_responses_api_and_auth_error(tmp_path, auth_headers):
 @pytest.mark.asyncio
 async def test_gateway_rate_limit_uses_openai_error_shape(tmp_path, auth_headers):
     def handler(_: httpx.Request) -> httpx.Response:
-        raise AssertionError("Model listing must not call an upstream provider")
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl_rl",
+                "object": "chat.completion",
+                "model": "primary-model",
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "ok"}}],
+            },
+        )
 
     config = make_config(
         tmp_path / "gateway.db",
         rate_limit={"enabled": True, "requests_per_minute": 1, "burst": 1},
     )
     async with gateway_client(config, handler) as client:
-        first = await client.get("/v1/models", headers=auth_headers)
-        second = await client.get("/v1/models", headers=auth_headers)
+        first = await client.post(
+            "/v1/chat/completions",
+            headers=auth_headers,
+            json={"model": "smart", "messages": [{"role": "user", "content": "hi"}]},
+        )
+        second = await client.post(
+            "/v1/chat/completions",
+            headers=auth_headers,
+            json={"model": "smart", "messages": [{"role": "user", "content": "hi"}]},
+        )
         assert first.status_code == 200
         assert second.status_code == 429
         assert second.json()["error"]["type"] == "rate_limit_error"

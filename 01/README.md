@@ -1,312 +1,215 @@
 # 作业一：LLM 统一模型调用服务
 
-一个面向 Agent Engineering Platform 的统一模型入口。它对上提供 OpenAI Compatible API，对下连接多个 OpenAI-compatible 供应商，并在网关层集中处理模型路由、流式转发、结构化输出、Prompt 模板、用量与成本记录、重试、限流和故障转移。
+面向 Agent Engineering Platform 的统一模型入口。统一入口接收标准 Chat Completions 请求结构，按 `model` 别名路由到对应上游协议（Chat Completions 或 Responses），由协议适配器转换请求体与响应格式；网关集中处理 Prompt 模板、结构化输出校验与有限修复、按模型限流、重试、熔断、用量与成本账本。
 
-本项目以课程 `1-7/llm-gateway` 参考工程为基础独立交付，并补充了并发边界、业务内容 TTFT、Prompt 历史版本激活、未知价格成本语义及更完整的失败路径测试。默认使用模拟上游完成测试，不需要真实模型额度。
+默认使用内存 Mock Transport 上游完成测试，不消耗真实模型额度。
 
 ## 已实现能力
 
-- `POST /v1/chat/completions`：Chat Completions 兼容入口
-- `POST /v1/responses`：Responses API 兼容入口
+- `POST /v1/chat/completions`：统一调用入口。相同请求字段（`messages`、`temperature`、`max_tokens`、`response_format`）与响应结构（`choices[].message.content`、Chat 风格 `usage`），仅更换 `model` 即可调用 Chat 或 Responses 协议上游
+- `POST /v1/responses`：原生 Responses 兼容入口，路由到声明支持 Responses 的目标并透传 Responses 格式
 - `GET /v1/models`：返回网关公开的模型别名
-- 多供应商、模型别名、优先级路由与加权轮询
-- 首选供应商失败后自动重试和 fallback；带轻量熔断器
-- SSE 逐块透明转发；客户端断开时取消上游连接
-- `response_format.json_schema` / `text.format` 透传及本地 JSON Schema 二次校验
-- 非流式结构化输出校验失败后自动把错误反馈给模型修复
-- Jinja2 Sandbox Prompt 模板、版本、激活版本和变量渲染
-- SQLite 记录 Token、Cost、Latency、TTFT、重试、fallback 和错误
-- OpenAI 风格错误对象、Bearer API Key 和进程内令牌桶限流
-- Docker、健康检查、OpenAPI 文档和自动化测试
+- 多供应商、模型别名、优先级路由与加权轮询；首选路由失败后重试与 fallback；轻量熔断器
+- SSE 流式转发：同协议原样转发，Responses 上游在统一入口自动转换为 Chat chunk SSE；首字节发送后失败不换模型重发，客户端断开关闭上游
+- `response_format`（`json_object` / `json_schema`）与 Responses `text.format`：非流式返回前统一去围栏解析 JSON 并校验，通过后返回无围栏 JSON 正文；失败有限修复，修复后仍失败返回 422
+- Jinja2 Sandbox Prompt 模板、严格变量、显式版本、版本激活与历史版本回滚
+- 进程内按「调用方指纹 + 模型」分桶令牌桶限流，超限返回 OpenAI 风格 429；全局并发上限
+- SQLite 用量账本：记录输入/输出/缓存/推理 Token 分类、成本、总延迟、首业务文本 Token 延迟、重试与 fallback、Prompt 版本及失败错误；前置失败与参数校验失败同样入账
+- Bearer / `X-API-Key` 鉴权、Docker / Compose、健康检查与 OpenAPI 文档
 
-## 架构
+## 协议统一接入（`app/services/adapters.py`）
 
-```text
-Client / Agent
-      │ OpenAI SDK / HTTP / SSE
-      ▼
-FastAPI Compatible Layer
-      │ 认证 · 限流 · Pydantic 入参校验
-      ▼
-Prompt Renderer ──► Model Router ──► Retry / Circuit Breaker
-                         │
-              ┌──────────┼──────────┐
-              ▼          ▼          ▼
-           OpenAI    DeepSeek    Local / Other
-              │          │          │
-              └──────────┼──────────┘
-                         ▼
-        Structured Output Validator
-                         │
-                         ├── JSON / SSE response
-                         └── SQLite usage ledger
-```
+调用方请求 `POST /v1/chat/completions` 时，路由不按入口协议排除 `api: responses` 的路由目标；每条路由实际使用的协议由 `protocol_for_route` 决定：`api: both` 优先用入口原生协议，`api: chat` 用 Chat，`api: responses` 用 Responses。
+
+- Chat → Chat：请求与 SSE 字节透传（仅替换 `model` 与 `stream`）。
+- Chat → Responses（`build_upstream_body`）：
+  - `system` / `developer` 消息合并为 `instructions`，其余消息映射为 `input` 列表；
+  - `max_tokens`（或 `max_completion_tokens`）映射为 `max_output_tokens`；
+  - `response_format.type=json_object` 映射为 `text.format={"type":"json_object"}`；`json_schema` 展平为 `text.format` 的 `type/name/schema/strict`；
+  - 不传 Responses 不支持的 `stream_options`；Responses 流式 usage 从 `response.completed` 提取。
+- 响应归一：非流式 Responses 响应转为 Chat Completion 结构（`chat_payload_from_responses`）；流式 Responses 的 `response.output_text.delta` 与 `response.completed` 转为 Chat `delta.content` chunk 与 `finish_reason` chunk，末尾发 `data: [DONE]`（`chat_stream_chunk`）。
+
+证据：`tests/test_acceptance_fixes.py::test_unified_entry_switches_protocol_by_model_only_non_stream`（同一入口同一结构只换 `model`，验证两种上游路径/请求体与一致返回结构）、`test_unified_entry_streams_responses_upstream_as_chat_chunks`；原生 Responses 入口见 `tests/test_gateway.py::test_responses_api_and_auth_error`、`tests/test_reliability.py::test_responses_route_filters_incompatible_provider`。
+
+## 结构化输出（`app/services/structured.py`）
+
+- `json_object`：去 Markdown 代码围栏后做 `json.loads`，拒绝空正文、纯空白、`null`、非法 JSON 与截断 JSON。
+- `json_schema`：在去围栏并解析 JSON 后执行本地 `jsonschema` 校验（如 `type` 非对象等由 Schema 本身拒绝）。
+- 返回一致性：校验通过后以 `write_validated_content` 写回 `json.dumps(parsed, ensure_ascii=False)` 生成的无围栏正文，返回给调用方的正文与校验对象一致。
+- 失败处理：模型正文非法时附带校验错误让模型修复，最多修复 `structured_output_retries` 次（默认 1），仍不合法返回 HTTP 422 `code="invalid_model_output"`（`structured_output_error`），不返回非法原文冒充成功。
+- Schema 引用与定义错误：进入循环前用 `validator_for(schema).check_schema` 检查 Schema 定义（不合法直接 422 `code="invalid_json_schema"`、HTTP 层不调上游）；实例校验遇到 `$ref` 无法解析（`referencing.exceptions.Unresolvable`）或 SchemaError 时封装为 422 `invalid_json_schema`、`type="invalid_request_error"`，立即失败且不消耗模型修复重试。
+- 流式输出透传或转换原生 Schema 约束，已发出的内容不做重发拼接；严格业务协议使用非流式接口。
+
+证据：`test_json_object_rejects_invalid_empty_and_truncated_body`（空、空白、`null`、非法、截断、尾随内容 6 组用例）、`test_json_object_repair_and_schema_unfenced_response`（含围栏正文返回纯 JSON 断言）、`test_native_responses_entry_validates_and_normalizes_json`、`test_schema_ref_errors_and_invalid_schema_are_wrapped_as_422_without_repair`、`tests/test_gateway.py::test_structured_output_is_locally_validated_and_repaired`。
+
+## 按模型限流（`app/core/rate_limit.py`、`app/api/routes.py`）
+
+- 模型接口在鉴权与并发获取后调用 `rate_limiter.check(identity, payload.model)`，令牌桶以 `(identity, model)` 为键隔离；模型 A 超限返回 429 不影响同调用方的模型 B，非模型管理接口不占用模型桶。
+- 令牌按 `requests_per_minute / 60` 速率补充，上限为 `burst`；桶为空时拒绝且不调用上游。
+
+证据：`test_rate_limit_isolated_per_model_and_refills`（mock `time.monotonic` 验证 A 超限 B 可用，推进 61 秒后 A 恢复）与 `tests/test_gateway.py::test_gateway_rate_limit_uses_openai_error_shape`。
+
+## 流式终态、错误与账本关联（`app/services/gateway.py`）
+
+- `StreamTracker` 逐事件识别终态与错误：
+  - 成功终态：Chat 收到 `[DONE]` 或非空 `finish_reason`；Responses 收到 `response.completed`。
+  - 失败/非成功终态：事件含 `error` 对象、`type` 为 `response.failed`/`error`（流内错误），或 `response.incomplete`。
+  - EOF 既无成功终态也无上述事件判定为无终态结束（`code="missing_terminal_event"`）。
+- 流内错误或无终态结束时，`UsageEvent` 记 `status="error"`、`error_type="stream_error"` 并计入路由熔断失败，向前端发送错误 SSE 事件与 `[DONE]`；不作为 `success` 落账。
+- 重试边界：网络/协议错误（含 `httpx.RemoteProtocolError` 等 `httpx.HTTPError`，在 `app/services/upstream.py` 统一封装为 `retryable=True` 的 `UpstreamError`）尚未向客户端 yield 任何字节时允许重试或切换路由；一旦已 yield 字节，断流直接报错结束，不换模型拼接。
+- 前置失败入账：Prompt 查找/变量渲染、Schema 定义校验均在 `call_json` / `stream` 内部执行并记入 `UsageEvent`（含 `prompt_id`、指定的 `prompt_version`、`status="error"`、`status_code`）。流式前置失败在返回 `StreamingResponse` 前抛出，HTTP 状态码为真实的 404/422 JSON 而非 200 SSE。请求体 Pydantic 校验失败也在 `app/main.py` 的异常处理器写入账本。
+- 退避上限：实际休眠为 `min(base_delay_seconds * 2^attempt * uniform(0.75, 1.25), max_delay_seconds)`，抖动后仍不超过配置上限 `max_delay_seconds`。
+
+证据：`test_stream_inband_error_and_missing_terminal_are_not_recorded_as_success`、`test_responses_failed_event_is_not_success`、`test_prompt_preflight_failures_are_recorded_in_usage_ledger`、`test_request_validation_error_is_wrapped_and_recorded`、`test_upstream_protocol_error_falls_back_and_responses_usage_details`、`test_backoff_never_exceeds_configured_max_delay`、`tests/test_reliability.py::test_stream_never_falls_back_after_first_chunk`、`test_disconnect_closes_upstream_and_records_cancellation`。
+
+## 用量与成本（`app/services/usage.py`）
+
+`usage_from_payload` 返回 `TokenUsage(input_tokens, output_tokens, cached_tokens, reasoning_tokens)`：
+
+- 输入/输出：`prompt_tokens`/`input_tokens`，`completion_tokens`/`output_tokens`。
+- 缓存：识别 `prompt_tokens_details.cached_tokens`、`input_tokens_details.cached_tokens` 及 DeepSeek `prompt_cache_hit_tokens`。
+- 推理：识别 `completion_tokens_details.reasoning_tokens` 与 Responses `output_tokens_details.reasoning_tokens`（推理 Token 已包含在输出 Token 内，成本只按输出 Token 计一次，不重复计费）。
+- 未知语义：上游未提供某分类字段或未返回 `usage` 时记 `NULL`（接口返回 `null`），不冒充 `0`；输入或输出 Token 未知时成本记 `null`。
+- 成本：有输入/输出 Token 且配置了 `pricing` 时计算，缓存部分按 `cached_input_per_million`（未配置则用输入单价）计费；`pricing` 未配置记 `null`。
+- 账本记录请求 ID、调用方密钥短指纹（SHA-256 前 16 位，不记录原值）、入口路径、公开模型别名、供应商与真实模型、Prompt ID/版本；不记录 API Key 原值或 Prompt/用户正文。
+
+证据：`test_usage_records_reasoning_and_cache_categories_and_preserves_unknown`、`test_upstream_protocol_error_falls_back_and_responses_usage_details`、`tests/test_reliability.py::test_missing_price_is_null_not_fake_zero`。
 
 ## 快速开始
 
 要求 Python 3.10+，推荐 Python 3.12。
 
+macOS / Linux：
+
 ```bash
-cd AI-Agent-Fullstack-Bootcamp-Assignment/01
+cd 01
 cp gateway.example.yaml gateway.yaml
 cp .env.example .env
-# 编辑 .env 和 gateway.yaml，至少设置一个已启用供应商的 API Key。
+# 编辑 .env 和 gateway.yaml，至少设置一个已启用供应商的 API Key
 
-python -m venv .venv
-.venv/Scripts/python -m pip install -e ".[dev]"
-GATEWAY_CONFIG=gateway.yaml .venv/Scripts/python -m uvicorn app.main:app --reload --port 8000 --env-file .env
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
+GATEWAY_CONFIG=gateway.yaml .venv/bin/python -m uvicorn app.main:app --reload --port 8000 --env-file .env
 ```
 
-Windows PowerShell 的启动命令为：
+也可运行 `make run`（同样读取 `gateway.yaml` 与 `.env`）。Windows PowerShell：
 
 ```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 $env:GATEWAY_CONFIG = "gateway.yaml"
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000 --env-file .env
 ```
 
-打开：
+打开 OpenAPI <http://localhost:8000/docs>、健康检查 `/healthz`、就绪检查 `/readyz`。
 
-- OpenAPI：<http://localhost:8000/docs>
-- 健康检查：<http://localhost:8000/healthz>
-- 就绪检查：<http://localhost:8000/readyz>
+## curl 示例
 
-也可直接运行：
+普通对话（`model` 只填别名，无需关心上游协议）：
 
 ```bash
-docker compose up --build
-```
-
-## 使用 OpenAI SDK
-
-调用方只知道网关密钥，不需要持有任何上游供应商密钥。
-
-```python
-from openai import OpenAI
-
-client = OpenAI(
-    base_url="http://localhost:8000/v1",
-    api_key="replace-with-a-long-random-secret",
-)
-
-response = client.chat.completions.create(
-    model="smart",  # gateway.yaml 中的公开别名
-    messages=[{"role": "user", "content": "解释什么是 Agent Loop"}],
-    temperature=0.2,
-    max_tokens=800,
-)
-print(response.choices[0].message.content)
-```
-
-### Streaming
-
-```python
-stream = client.chat.completions.create(
-    model="fast",
-    messages=[{"role": "user", "content": "写一个 FastAPI SSE 示例"}],
-    stream=True,
-    stream_options={"include_usage": True},
-)
-for chunk in stream:
-    if chunk.choices and chunk.choices[0].delta.content:
-        print(chunk.choices[0].delta.content, end="", flush=True)
-```
-
-网关原样转发上游 SSE。若首个数据块到达前失败，可以安全重试或切换供应商；一旦已有内容发送，网关不会从另一模型续写，以免产生重复或语义错乱，而是发送一个 SSE 错误事件并结束。客户端断开后，网关会关闭上游响应，避免继续消耗 Token。
-
-如业务确实需要在断线后找回已生成的长文本，可在配置中开启 `stream_checkpoint.enabled`。网关会按时间间隔批量保存已解析的文本增量，客户端可用响应头中的 `X-Request-ID` 查询：
-
-```bash
-curl http://localhost:8000/v1/streams/req_xxx/checkpoint \
-  -H 'Authorization: Bearer replace-with-a-long-random-secret'
-```
-
-检查点状态为 `streaming`、`success`、`error` 或 `cancelled`。此能力默认关闭，因为它会持久化模型正文；开启前应先确定加密、权限和数据保留策略。检查点解决网络断线后的内容找回，不会突破模型自身的 Context Window；超长任务仍应由上层 Agent 做分段、摘要或检索式续写。
-
-### Responses API
-
-```bash
-curl http://localhost:8000/v1/responses \
+curl http://localhost:8000/v1/chat/completions \
   -H 'Authorization: Bearer replace-with-a-long-random-secret' \
   -H 'Content-Type: application/json' \
-  -d '{"model":"smart","input":"用三点解释模型路由"}'
+  -d '{"model":"smart","messages":[{"role":"user","content":"解释什么是 Agent Loop"}],"max_tokens":800}'
 ```
 
-路由目标必须在 `gateway.yaml` 中声明 `api: responses` 或 `api: both`。网关按协议透明代理，不会把不支持 Responses API 的 Chat Completions 供应商强行伪装成 Responses API。
-
-## Structured Output
-
-Chat Completions 示例：
-
-```python
-response = client.chat.completions.create(
-    model="smart",
-    messages=[{"role": "user", "content": "提取：Ada，36岁"}],
-    response_format={
-        "type": "json_schema",
-        "json_schema": {
-            "name": "person",
-            "strict": True,
-            "schema": {
-                "type": "object",
-                "properties": {
-                    "name": {"type": "string"},
-                    "age": {"type": "integer"},
-                },
-                "required": ["name", "age"],
-                "additionalProperties": False,
-            },
-        },
-    },
-)
-```
-
-处理链路是：Schema 传给上游模型 → 获取响应 → 本地 `jsonschema` 再校验 → 失败时附带准确校验错误让模型修复 → 达到重试上限后返回 HTTP 422。流式输出会透传原生 Schema，但无法在已经发送内容后进行无损纠错，因此严格业务协议建议使用非流式接口。
-
-## Prompt 模板与版本
-
-新建或发布一个版本：
+结构化输出：
 
 ```bash
-curl http://localhost:8000/v1/prompts \
+curl http://localhost:8000/v1/chat/completions \
   -H 'Authorization: Bearer replace-with-a-long-random-secret' \
   -H 'Content-Type: application/json' \
   -d '{
-    "id":"code-reviewer",
-    "name":"代码审查助手",
-    "role":"system",
-    "content":"你是 {{ language }} 代码审查助手。重点关注 {{ focus }}。",
-    "activate":true
+    "model":"smart",
+    "messages":[{"role":"user","content":"提取：Ada，36岁"}],
+    "response_format":{
+      "type":"json_schema",
+      "json_schema":{
+        "name":"person",
+        "schema":{"type":"object","properties":{"name":{"type":"string"},"age":{"type":"integer"}},"required":["name","age"],"additionalProperties":false}
+      }
+    }
   }'
 ```
 
-在模型请求中引用，无需把完整 Prompt 传给上层应用：
+流式：
 
-```json
-{
-  "model": "smart",
-  "messages": [{"role": "user", "content": "请审查以下代码……"}],
-  "gateway_prompt": {
-    "id": "code-reviewer",
-    "variables": {"language": "Python", "focus": "并发安全"}
-  }
-}
+```bash
+curl -N http://localhost:8000/v1/chat/completions \
+  -H 'Authorization: Bearer replace-with-a-long-random-secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"smart","stream":true,"messages":[{"role":"user","content":"写一个 SSE 示例"}]}'
 ```
 
-再次以同一 `id` 调用 `POST /v1/prompts` 会创建新版本。`activate=true` 会将它设为当前版本；请求也可以显式指定 `version`。调用 `POST /v1/prompts/{id}/versions/{version}/activate` 可以回滚并激活历史版本。模板采用 Jinja2 Sandbox 和严格变量检查，缺失变量会在调用上游前返回 422。
+Prompt 模板与版本：
 
-Prompt 模板可以降低重复和配置漂移，但不能从根本上消除 Prompt Injection。生产应用仍应隔离不可信输入、限制工具权限、校验工具参数，并把模型输出当作不可信数据处理。
+```bash
+# 发布并激活
+curl http://localhost:8000/v1/prompts \
+  -H 'Authorization: Bearer replace-with-a-long-random-secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"id":"code-reviewer","name":"代码审查助手","role":"system","content":"你是 {{ language }} 代码审查助手。","activate":true}'
+
+# 请求中引用
+curl http://localhost:8000/v1/chat/completions \
+  -H 'Authorization: Bearer replace-with-a-long-random-secret' \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"smart","messages":[{"role":"user","content":"审查代码"}],"gateway_prompt":{"id":"code-reviewer","variables":{"language":"Python"}}}'
+```
+
+账本与流式检查点：
+
+```bash
+curl 'http://localhost:8000/admin/usage?limit=20' -H 'Authorization: Bearer replace-with-a-long-random-secret'
+# 开启 stream_checkpoint.enabled 后：
+curl http://localhost:8000/v1/streams/req_xxx/checkpoint -H 'Authorization: Bearer replace-with-a-long-random-secret'
+```
+
+流式检查点默认关闭（避免在未确定加密与保留策略前持久化正文），开启后状态为 `streaming`、`success`、`error` 或 `cancelled`。
 
 ## 模型路由配置
 
 ```yaml
-providers:
-  vendor_a:
-    base_url: https://api.vendor-a.example
-    api_key: ${VENDOR_A_API_KEY}
-  vendor_b:
-    base_url: https://api.vendor-b.example
-    api_key: ${VENDOR_B_API_KEY}
-
 models:
   coding:
     strategy: priority
     routes:
       - provider: vendor_a
-        model: provider-a-model-id
-        api: both
-      - provider: vendor_b
-        model: provider-b-model-id
+        model: provider-chat-model
         api: chat
+      - provider: vendor_b
+        model: provider-resp-model
+        api: responses
 ```
 
-客户端请求 `coding`，网关把它改写成相应的真实模型 ID。`priority` 按配置顺序尝试；`weighted_round_robin` 用 `weight` 分配首选路由，并保留其他路由作为 fallback。重试只覆盖网络错误、超时和配置中的状态码；普通 4xx 不重试。
-
-当前熔断器和限流器是单进程内存实现。部署多个副本时，应把状态替换为 Redis 等共享存储；接口边界已独立在 `app/services/router.py` 和 `app/core/rate_limit.py`。
-
-## 用量与成本
-
-查询最近调用：
-
-```bash
-curl 'http://localhost:8000/admin/usage?limit=20' \
-  -H 'Authorization: Bearer replace-with-a-long-random-secret'
-```
-
-每条记录包括：
-
-- 请求 ID、时间、入口协议、调用方密钥指纹
-- 公开模型、供应商、真实模型
-- 输入/输出/缓存 Token 和按配置计算的美元成本
-- 总延迟、流式首 Token 延迟（TTFT）
-- 重试次数、fallback 次数、状态和错误类型
-- 使用的 Prompt ID 与版本
-
-成本取决于 `pricing` 配置，未配置价格时记录为 `null`，避免把“未知”误报成真实零成本。流式 TTFT 从请求开始计时到首个非空业务文本增量，不把空角色块当作有效内容。流式请求需要上游返回 usage 才能准确记录 Token；调用方应传 `stream_options: {"include_usage": true}`。API Key 只记录不可逆短指纹，不记录原值；Prompt 与用户消息正文也不会写入用量表。
+`POST /v1/chat/completions` 请求 `coding` 时，首选与 fallback 可混合 `chat` 与 `responses` 路由，适配器自动转换。`POST /v1/responses` 只路由到 `api: responses` 或 `both` 的目标。重试覆盖 `retry.retry_statuses` 内的状态码（默认 `[408, 409, 429, 500, 502, 503, 504]`）与 HTTP 层网络/超时错误；其它 4xx 不重试。`max_attempts_per_route` 与 `max_delay_seconds` 限制单路由尝试次数与退避上限。
 
 ## 错误语义
 
-错误统一为 OpenAI 风格：
-
-```json
-{
-  "error": {
-    "message": "Unknown model alias: demo",
-    "type": "invalid_request_error",
-    "param": "model",
-    "code": "model_not_found"
-  }
-}
-```
+错误统一为 OpenAI 风格 `{"error": {"message", "type", "param", "code"}}`：
 
 - `401`：网关 API Key 无效
 - `404`：模型别名或 Prompt 不存在
-- `422`：请求校验失败、模板渲染失败或结构化输出不合规
-- `429`：网关限流或上游限流且无法 fallback
+- `422`：请求体校验失败（`validation_error`）、模板渲染失败（`prompt_render_error`）、Schema 定义/引用非法（`invalid_json_schema`）、模型结构化输出修复后仍失败（`invalid_model_output`）
+- `429`：按「调用方 + 模型」限流触发或上游 429 且无法 fallback
 - `502/503`：上游失败或没有健康路由
-- 流开始后的错误：SSE `data: {"error": ...}`，随后 `[DONE]`
-
-## 项目结构
-
-```text
-app/
-├── api/routes.py          # 兼容 API、Prompt 与管理接口
-├── core/                  # 错误、鉴权、限流
-├── services/
-│   ├── gateway.py         # 调用编排、流式、重试、结构化纠错
-│   ├── upstream.py        # OpenAI-compatible 上游 HTTP 客户端
-│   ├── router.py          # 路由、加权、fallback、熔断
-│   ├── prompts.py         # Prompt 版本和安全渲染
-│   ├── structured.py      # JSON 提取与 Schema 校验
-│   └── usage.py           # Token、Cost、Latency 账本
-├── config.py              # YAML + 环境变量配置
-├── schemas.py             # Pydantic 入参/出参模型
-└── main.py                # FastAPI 生命周期与组装
-```
+- 流开始后的错误或流内失败/无终态：SSE `data: {"error": ...}`，随后 `[DONE]`，账本记 `error`
 
 ## 验证
 
 ```bash
-.venv/Scripts/python -m pytest -q
-.venv/Scripts/python -m ruff check app tests
+.venv/bin/python -m pytest -q
+.venv/bin/ruff check app tests
 docker build -t unified-llm-gateway .
 ```
 
-本次本地验证结果：**16 项测试通过，Ruff 静态检查通过，示例 YAML 加载通过**。测试使用内存 Mock Transport 模拟上游，不消耗真实模型额度，覆盖路由回退、重试、结构化纠错及修复上限、Prompt 严格变量与版本回滚、SSE 首块后故障、断连取消、Responses 能力路由、鉴权、限流、并发边界、用量与未知价格语义。
+本地离线验证结果（Python 3.12.16，临时虚拟环境）：`pytest -q` 全量 **35 passed**（连跑两次均为 35 passed），`ruff check app tests` 输出 `All checks passed!`；示例 `gateway.example.yaml` 加载通过；在临时目录用真实 `uvicorn` 进程启动冒烟 `/healthz`、`/readyz`、`/v1/models` 鉴权通过。
 
-当前执行环境未安装 Docker，因此 Dockerfile 与 Compose 已完成配置检查，但**镜像构建和容器启动仍需在有 Docker 的环境执行**。真实供应商联调也需要调用方自行配置有效密钥后完成。
+当前执行环境未安装 Docker，镜像构建与容器启动未在本机执行。测试使用内存 Mock Transport 模拟上游，未调用付费模型接口。
 
 ## 已知边界
 
-- 对外兼容 OpenAI，但当前主要原样转发上游 SSE，并未把所有供应商事件转换为完整的内部统一事件协议。
-- 限流、并发与熔断是进程内实现；多副本需要共享状态，SQLite 也应按规模迁移。
-- Gateway 不执行模型请求中的工具，也不决定 Agent 业务任务终态；工具权限和业务校验属于 Agent Harness。
-- 提交前应登录课程官方详细要求文档逐项复核，并按其要求补充仓库信息。
-
-## 生产化建议
-
-- 密钥放入 Secrets Manager/KMS，不把 `.env` 或 `gateway.yaml` 中的真实密钥提交到仓库。
-- 在公网入口增加 TLS、WAF、审计与租户级配额；管理接口最好拆分到内网。
-- 多副本部署时将限流、熔断和动态路由状态迁移到 Redis。
-- 高吞吐场景将 SQLite 换为 PostgreSQL/ClickHouse，并异步批量写入用量事件。
-- 按供应商能力维护路由，尤其是 Responses API、JSON Schema、工具调用和 context window。
-- 对敏感数据增加脱敏、区域路由、数据保留期限与供应商 DPA 策略。
+- 对外统一入口为 Chat Completions 消息结构；Responses 专属字段（如 `response.reasoning` 明细）只映射文本、Token 分类与结束状态。
+- 限流、并发与熔断是单进程内存实现，多副本部署需迁移到共享存储（如 Redis），SQLite 也应按规模演进。
+- Gateway 只负责模型调用与网关治理，不执行模型工具调用，也不决定 Agent 业务任务终态；工具权限和业务状态属于上层 Agent Harness。

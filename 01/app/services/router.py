@@ -35,7 +35,7 @@ class ModelRouter:
             route
             for route in route_config.routes
             if self.config.providers[route.provider].enabled
-            and route.api in (api, "both")
+            and (api == "chat" or route.api in ("responses", "both"))
             and self._is_available(route.provider)
         ]
         if not available:

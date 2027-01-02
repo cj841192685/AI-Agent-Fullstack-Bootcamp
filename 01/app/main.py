@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
@@ -18,7 +20,9 @@ from app.services.gateway import GatewayService
 from app.services.prompts import PromptRepository
 from app.services.router import ModelRouter
 from app.services.upstream import UpstreamClient
-from app.services.usage import UsageRepository
+from app.services.usage import UsageEvent, UsageRepository, UsageStatus
+
+logger = logging.getLogger(__name__)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -66,7 +70,30 @@ def create_app(
     app.add_exception_handler(GatewayError, gateway_error_handler)
 
     @app.exception_handler(RequestValidationError)
-    async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    async def validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+        usage_repo = getattr(request.app.state, "usage", None)
+        if usage_repo is not None and request.url.path in ("/v1/chat/completions", "/v1/responses"):
+            try:
+                raw_body = await request.json()
+            except Exception:
+                raw_body = {}
+            requested_model = "unknown"
+            if isinstance(raw_body, dict) and raw_body.get("model"):
+                requested_model = str(raw_body["model"])
+            event = UsageEvent(
+                request_id=f"req_{uuid.uuid4().hex}",
+                api_key_hash="unauthenticated",
+                endpoint=request.url.path,
+                requested_model=requested_model,
+                status=UsageStatus.ERROR,
+                status_code=422,
+                error_type="invalid_request_error",
+                error_message="Invalid request body",
+            )
+            try:
+                await usage_repo.record(event)
+            except Exception:
+                logger.warning("Failed to persist validation failure usage event")
         return JSONResponse(
             {
                 "error": {
@@ -74,7 +101,7 @@ def create_app(
                     "type": "invalid_request_error",
                     "param": None,
                     "code": "validation_error",
-                    "details": exc.errors(),
+                    "details": jsonable_encoder(exc.errors()),
                 }
             },
             status_code=422,

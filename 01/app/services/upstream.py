@@ -60,7 +60,7 @@ class UpstreamClient:
                 json=body,
                 timeout=self._timeout(provider),
             )
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        except httpx.HTTPError as exc:
             raise UpstreamError(f"{provider_name}: {type(exc).__name__}", retryable=True) from exc
         if response.is_error:
             raise self._http_error(provider_name, response)
@@ -87,7 +87,7 @@ class UpstreamClient:
         )
         try:
             response = await self.client.send(request, stream=True)
-        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        except httpx.HTTPError as exc:
             raise UpstreamError(f"{provider_name}: {type(exc).__name__}", retryable=True) from exc
         if response.is_error:
             await response.aread()

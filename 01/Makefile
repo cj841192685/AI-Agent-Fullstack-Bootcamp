@@ -4,7 +4,7 @@ install:
 	python3 -m pip install -e '.[dev]'
 
 run:
-	GATEWAY_CONFIG=gateway.yaml uvicorn app.main:app --reload --port 8000
+	GATEWAY_CONFIG=gateway.yaml uvicorn app.main:app --reload --port 8000 --env-file .env
 
 test:
 	pytest -q
