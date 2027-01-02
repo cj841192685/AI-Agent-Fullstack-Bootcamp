@@ -1,0 +1,127 @@
+{
+  "command": "node 05/scripts/smoke_browser.mjs",
+  "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "total": 15,
+  "passed": 15,
+  "failed": 0,
+  "results": [
+    {
+      "name": "默认加载内嵌示例的总时长/轮次/模型/工具指标卡",
+      "passed": true,
+      "detail": [
+        "1.30 秒",
+        "3 轮",
+        "14 次",
+        "12 次"
+      ]
+    },
+    {
+      "name": "甘特条横向位置与真实开始偏移成比例（亚像素误差换算 < 0.2 ms）",
+      "passed": true,
+      "detail": {
+        "rowCount": 27,
+        "maxLeftErrMs": 0.031,
+        "trackW": 590
+      }
+    },
+    {
+      "name": "轮次视图按对话轮次分组且顶部按轮次分泳道",
+      "passed": true,
+      "detail": {
+        "active": "turn",
+        "headers": 3,
+        "callRows": 27,
+        "ovTurnLanes": 3
+      }
+    },
+    {
+      "name": "调用视图按开始时间先后扁平排序并标注序号",
+      "passed": true,
+      "detail": {
+        "active": "call",
+        "rows": 27,
+        "sorted": true,
+        "firstSeq": "#1"
+      }
+    },
+    {
+      "name": "详情概览包含轮步标题、毫秒级开始时间、总时长与 Token",
+      "passed": true,
+      "detail": {
+        "header": "第 1 轮 · 第 3 步",
+        "start": "2027-01-02 11:53:45.952",
+        "dur": "0.12 秒",
+        "bodyText": "来源\n请求 #3 ›\n类型\n模型请求 (offline-local-policy)\n状态\n已完成\nToken\n1425 tok输入 1328 · 输出 97\n预览\n›\n\n根因已定位：src/order_pricing.py 的 member_price 用 `amount_cents * discount_rate_bps // 1000` 计算折后应付，而 discount_rate_bps 是万分比（8500 = 85 折…\n\n思考\n›\n\ntarget 测试确认失败（2/2 测试失败（exit_code=1）），源码 `return amount_cents * discount_rate_bps // 1000` 把万分比按千分比换算，85 折（8500）被放大 10 倍成 8.5 倍金额。按要求本轮只定位不改代码。（上下文关注：tests、test_pricing、FAIL、in、call）\n\n请求计时\n›\n开始时间\n2027-01-02 11:53:45.952\n总时长\n0.12 秒 120.9 ms\n首 token 延迟\n0.05 秒46.3 ms\n生成\n0.07 秒74.6 ms\n吞吐量\n1299.9 tok/s",
+        "fits": true
+      }
+    },
+    {
+      "name": "原始内容标签展示可解析的原始事件 JSON",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "预览标签展示参数与内容文本",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "搜索「失败」过滤行、保留父级上下文并逐行可见高亮",
+      "passed": true,
+      "detail": {
+        "badge": "命中 7 / 27",
+        "rows": 8,
+        "everyVisibleMark": true,
+        "contextRows": 1
+      }
+    },
+    {
+      "name": "「仅看异常」按钮过滤失败与拦截调用",
+      "passed": true,
+      "detail": 6
+    },
+    {
+      "name": "顶部「对话」标签展示多轮对话内容",
+      "passed": true,
+      "detail": null
+    },
+    {
+      "name": "点击对话中的工具卡片跳回轨迹并定位该调用",
+      "passed": true,
+      "detail": {
+        "traceVisible": true,
+        "selectedType": "tool"
+      }
+    },
+    {
+      "name": "导入本地 JSON 文件后按新数据计算轮次与总时长",
+      "passed": true,
+      "detail": {
+        "turns": "2 轮",
+        "dur": "1.15 秒",
+        "banner": "成功导入文件「custom.json」：3 次调用，2 个对话轮次。"
+      }
+    },
+    {
+      "name": "导入非法 JSON 给出错误提示且不破坏当前轨迹",
+      "passed": true,
+      "detail": {
+        "banner": "导入失败：JSON 解析错误（Expected property name or '}' in JSON at position 1 (line 1 column 2)）。已保留当前轨迹。",
+        "turns": "2 轮"
+      }
+    },
+    {
+      "name": "「加载示例数据」按钮切换到真实 DeepSeek 审计示例",
+      "passed": true,
+      "detail": {
+        "turns": "1 轮",
+        "tokens": "51,309"
+      }
+    },
+    {
+      "name": "浏览器运行期间零未捕获异常",
+      "passed": true,
+      "detail": []
+    }
+  ]
+}

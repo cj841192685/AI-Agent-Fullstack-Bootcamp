@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agent 对话轨迹可视化 · 作业五</title>
+    <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <path d="M4 6h6M4 12h10M4 18h14"></path>
+                    <circle cx="14" cy="6" r="2" fill="currentColor"></circle>
+                    <circle cx="18" cy="12" r="2" fill="currentColor"></circle>
+                    <circle cx="20" cy="18" r="2" fill="currentColor"></circle>
+                </svg>
+            </span>
+            <span class="brand-title">DeepTrace 轨迹台</span>
+        </div>
+        <nav class="top-tabs" aria-label="主视图切换">
+            <button type="button" class="top-tab" id="tabChat" data-tab="chat">对话</button>
+            <button type="button" class="top-tab active" id="tabTrace" data-tab="trace">轨迹</button>
+        </nav>
+        <div class="topbar-right">
+            <span class="source-badge" id="sourceBadge" title="当前轨迹来源">内嵌示例</span>
+            <label class="example-picker">
+                <select id="exampleSelect" aria-label="选择内置示例"></select>
+            </label>
+            <button type="button" class="btn" id="btnLoadSample" title="加载选中的内置示例数据">加载示例数据</button>
+            <button type="button" class="btn btn-outline-blue" id="btnImport" title="导入本地 JSON 轨迹文件">导入 JSON</button>
+            <input type="file" id="fileInput" accept=".json,application/json" hidden>
+        </div>
+    </header>
+
+    <div class="banner hidden" id="banner" role="status"></div>
+
+    <main class="main" id="tracePage">
+        <section class="metrics-row" id="metricsRow" aria-label="核心指标">
+            <div class="metric-card" title="本次对话从第一条记录开始到最后一条记录结束的总墙钟运行时长">
+                <div class="metric-label">总运行时长</div>
+                <div class="metric-value" id="mTotalDuration">—</div>
+                <div class="metric-sub" id="mTotalDurationSub">—</div>
+            </div>
+            <div class="metric-card" title="对话轮次（Turn）：用户每发起一轮请求开启一个对话轮次；每轮内部包含若干次模型推理步（Step）与工具调用">
+                <div class="metric-label">对话轮次 <span class="tip-icon" title="轮次 = 用户发起请求的轮数；步 = 轮内第几次模型推理决策">?</span></div>
+                <div class="metric-value" id="mTurns">—</div>
+                <div class="metric-sub" id="mTurnsSub">—</div>
+            </div>
+            <div class="metric-card" title="模型推理请求次数（type = model）">
+                <div class="metric-label">模型调用</div>
+                <div class="metric-value model-color" id="mModelCalls">—</div>
+                <div class="metric-sub" id="mModelSub">—</div>
+            </div>
+            <div class="metric-card" title="工具调用次数（type = tool），含成功、失败与被门禁拦截的调用">
+                <div class="metric-label">工具调用</div>
+                <div class="metric-value tool-color" id="mToolCalls">—</div>
+                <div class="metric-sub" id="mToolSub">—</div>
+            </div>
+            <div class="metric-card" title="所有模型调用的 Token 之和（子代理汇总跨度不重复计入）">
+                <div class="metric-label">Token 总量</div>
+                <div class="metric-value" id="mTokens">—</div>
+                <div class="metric-sub" id="mTokensSub">—</div>
+            </div>
+            <div class="metric-card clickable" id="cardAbnormal" title="点击筛选 / 取消筛选失败与被拦截的调用">
+                <div class="metric-label">失败 / 拦截</div>
+                <div class="metric-value error-color" id="mAbnormal">—</div>
+                <div class="metric-sub" id="mAbnormalSub">点击卡片筛选异常</div>
+            </div>
+        </section>
+
+        <section class="workspace-card" id="traceWorkspace">
+            <div class="trace-toolbar">
+                <div class="toolbar-left">
+                    <div class="view-switch" role="group" aria-label="轨迹视图模式">
+                        <button type="button" class="view-btn active" data-view="duration" title="时长视图：横轴为真实物理时间（秒），按父子关系缩进展示瀑布甘特条">
+                            <span class="view-icon">◷</span> 时长
+                        </button>
+                        <button type="button" class="view-btn" data-view="turn" title="轮次视图：按用户对话轮次分泳道（顶部）并分组（列表）展示每轮耗时与调用">
+                            <span class="view-icon">◎</span> 轮次
+                        </button>
+                        <button type="button" class="view-btn" data-view="call" title="调用视图：按每次调用的真实开始时间先后扁平排列，逐次标注全局序号与持续时长">
+                            <span class="view-icon">≡</span> 调用
+                        </button>
+                    </div>
+                    <div class="legend" aria-label="图例">
+                        <span class="legend-item"><i class="dot dot-model"></i>模型</span>
+                        <span class="legend-item"><i class="dot dot-tool"></i>工具</span>
+                        <span class="legend-item"><i class="dot dot-sub"></i>子代理</span>
+                        <span class="legend-item"><i class="dot dot-error"></i>失败/拦截</span>
+                    </div>
+                </div>
+                <div class="toolbar-right">
+                    <span class="match-count hidden" id="matchCount"></span>
+                    <button type="button" class="btn btn-sm" id="btnOnlyError" title="只显示失败或门禁拦截的调用及其父子上下文">仅看异常</button>
+                    <div class="search-box">
+                        <svg class="search-icon" viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+                            <circle cx="9" cy="9" r="6"></circle>
+                            <path d="m14 14 4 4"></path>
+                        </svg>
+                        <input type="text" id="searchInput" placeholder="搜索 名称 / 参数 / 内容…" autocomplete="off" aria-label="搜索调用内容">
+                        <button type="button" class="search-clear hidden" id="btnClearSearch" title="清空搜索" aria-label="清空搜索">×</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="trace-body">
+                <div class="trace-main" id="traceMain">
+                    <div class="waterfall-scroll" id="waterfallScroll">
+                        <div class="sticky-top" id="stickyTop">
+                            <div class="overview-lanes" id="overviewLanes"></div>
+                            <div class="ruler-row">
+                                <div class="ruler-label">时间刻度（秒）<span class="ruler-total" id="rulerTotal"></span></div>
+                                <div class="ruler-track" id="rulerTrack"></div>
+                            </div>
+                        </div>
+                        <div class="rows-container" id="rowsContainer"></div>
+                        <div class="empty-state hidden" id="emptyState">当前过滤条件下没有匹配的调用，可清空搜索或关闭「仅看异常」。</div>
+                    </div>
+                    <div class="trace-footer" id="traceFooter">
+                        <span id="footerInfo">—</span>
+                        <span class="footer-hint">点击任意行或泳道色块查看详情 · 悬停查看完整参数与时间</span>
+                    </div>
+                </div>
+                <aside class="detail-panel" id="detailPanel" aria-label="调用详情面板">
+                    <div class="detail-header">
+                        <div class="detail-title-wrap">
+                            <span class="role-badge" id="dRoleBadge">助手</span>
+                            <span class="round-step" id="dRoundStep">第 1 轮 · 第 1 步</span>
+                        </div>
+                        <button type="button" class="icon-close" id="btnCloseDetail" title="关闭详情面板" aria-label="关闭详情面板">×</button>
+                    </div>
+                    <div class="detail-tabs" role="tablist">
+                        <button type="button" class="detail-tab active" data-dtab="overview" role="tab">概览</button>
+                        <button type="button" class="detail-tab" data-dtab="preview" role="tab">预览</button>
+                        <button type="button" class="detail-tab" data-dtab="raw" role="tab">原始内容</button>
+                    </div>
+                    <div class="detail-body" id="detailBody"></div>
+                </aside>
+                <div class="detail-collapsed-bar hidden" id="detailCollapsedBar">
+                    <button type="button" class="btn btn-sm" id="btnOpenDetail">展开详情面板 ›</button>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <main class="chat-page hidden" id="chatPage">
+        <div class="chat-header">
+            <div>
+                <h2 id="chatTitle">对话内容</h2>
+                <p class="chat-sub" id="chatSub">按「轮」（用户每发起一次请求为一轮）与「步」（模型每次推理决策为一步）还原对话过程；点击工具卡片可跳转到轨迹图定位。</p>
+            </div>
+        </div>
+        <div class="chat-scroll" id="chatScroll"></div>
+    </main>
+
+    <script src="js/trace-core.js"></script>
+    <script src="js/sample-data.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

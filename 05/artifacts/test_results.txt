@@ -1,0 +1,105 @@
+=== [1] Node 16 单元测试: /usr/local/bin/node 05/tests/test_trace_core.js ===
+PASS  总运行时长取 started_at/ended_at、total_duration_ms 与最晚调用结束的最大跨度
+PASS  对话轮次按用户轮次 turn 统计：单轮为 1 轮，多轮按 distinct turn 计数
+PASS  模型/工具/子代理/审批与 Token 统计正确且子代理汇总 Token 不重复计入
+PASS  start_time（ISO / epoch 秒 / epoch 毫秒）与 offset_ms 归一化一致
+PASS  每次调用的 duration_ms 与原始输入逐项一致
+PASS  甘特几何 leftPx 与 exactWidthPx 和 start/duration 严格成比例
+PASS  极小耗时调条形有最小可见宽度但保留精确比例值与 ttft 比例
+PASS  时长视图根节点与兄弟节点按 offset_ms 升序排列
+PASS  父子调用层级深度与 children 关联正确（多层嵌套）
+PASS  父级缺失、自引用与循环引用不崩溃且保持无环树
+PASS  轮次视图按对话轮次分组生成 turn-header 且组内包含对应轮调用
+PASS  调用视图严格按开始时间扁平排序且编号从 1 连续递增
+PASS  错误状态 failed 与 blocked 保留 error 信息并在仅看异常过滤中命中
+PASS  搜索匹配名称、参数、内容与摘要，大小写不敏感且保留祖先上下文
+PASS  空输入、空 events、非对象输入均不崩溃且指标为 0
+PASS  异常字段（负 duration、字符串数字、缺失名称、未知枚举、非数字时间）安全归一化
+PASS  时间刻度标尺 niceTimeTicks 单调递增且以秒为单位
+PASS  formatClockMs 输出 YYYY-MM-DD HH:MM:SS.mmm 精确毫秒格式
+PASS  computeThroughput 区分生成耗时与总时长口径
+PASS  内嵌 sample-data.js 与 examples/ 下三份示例 JSON 完全一致
+PASS  默认示例指标与真实 DeepSeek 审计示例指标符合已知事实
+
+trace-core.js 单元测试：21 / 21 通过（Node v16.14.2）
+
+=== [2] Node 22 单元测试: node 05/tests/test_trace_core.js ===
+PASS  总运行时长取 started_at/ended_at、total_duration_ms 与最晚调用结束的最大跨度
+PASS  对话轮次按用户轮次 turn 统计：单轮为 1 轮，多轮按 distinct turn 计数
+PASS  模型/工具/子代理/审批与 Token 统计正确且子代理汇总 Token 不重复计入
+PASS  start_time（ISO / epoch 秒 / epoch 毫秒）与 offset_ms 归一化一致
+PASS  每次调用的 duration_ms 与原始输入逐项一致
+PASS  甘特几何 leftPx 与 exactWidthPx 和 start/duration 严格成比例
+PASS  极小耗时调条形有最小可见宽度但保留精确比例值与 ttft 比例
+PASS  时长视图根节点与兄弟节点按 offset_ms 升序排列
+PASS  父子调用层级深度与 children 关联正确（多层嵌套）
+PASS  父级缺失、自引用与循环引用不崩溃且保持无环树
+PASS  轮次视图按对话轮次分组生成 turn-header 且组内包含对应轮调用
+PASS  调用视图严格按开始时间扁平排序且编号从 1 连续递增
+PASS  错误状态 failed 与 blocked 保留 error 信息并在仅看异常过滤中命中
+PASS  搜索匹配名称、参数、内容与摘要，大小写不敏感且保留祖先上下文
+PASS  空输入、空 events、非对象输入均不崩溃且指标为 0
+PASS  异常字段（负 duration、字符串数字、缺失名称、未知枚举、非数字时间）安全归一化
+PASS  时间刻度标尺 niceTimeTicks 单调递增且以秒为单位
+PASS  formatClockMs 输出 YYYY-MM-DD HH:MM:SS.mmm 精确毫秒格式
+PASS  computeThroughput 区分生成耗时与总时长口径
+PASS  内嵌 sample-data.js 与 examples/ 下三份示例 JSON 完全一致
+PASS  默认示例指标与真实 DeepSeek 审计示例指标符合已知事实
+
+trace-core.js 单元测试：21 / 21 通过（Node v22.24.0）
+
+=== [3] Python 标准库 unittest（无第三方依赖）: python3 -m unittest discover -s 05/tests -v ===
+test_failed_tests_have_failed_status_and_real_pytest_output (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_no_fabricated_tool_args_without_checkpoint (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_optional_checkpoint_supplies_real_arguments (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_parent_child_links_and_approval_span (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_tool_offsets_and_durations_match_gate_and_execute_timestamps (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_total_duration_and_timestamps_from_real_audit (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_turn_count_step_count_and_token_usage_match_model_audit (test_convert_audit.ConvertAuditRealTraceTests) ... ok
+test_denied_sensitive_file_becomes_blocked_call (test_convert_audit.ConvertDemoAuditTests) ... ok
+test_human_approval_span_covers_pending_to_approved (test_convert_audit.ConvertDemoAuditTests) ... ok
+test_load_audit_empty_file_raises_value_error (test_convert_audit.ConvertDemoAuditTests) ... ok
+test_load_audit_filter_by_trace_id (test_convert_audit.ConvertDemoAuditTests) ... ok
+test_committed_sample_and_embedded_data_are_wellformed (test_sample_runner.SampleRunnerTests) ... ok
+test_model_ttft_and_generation_time_sum_to_duration (test_sample_runner.SampleRunnerTests) ... ok
+test_offset_and_start_time_consistent_with_trace_start (test_sample_runner.SampleRunnerTests) ... ok
+test_real_failures_followed_by_successful_retries (test_sample_runner.SampleRunnerTests) ... ok
+test_schema_fields_and_enums (test_sample_runner.SampleRunnerTests) ... ok
+test_subagent_parent_child_hierarchy_and_span_containment (test_sample_runner.SampleRunnerTests) ... ok
+test_three_user_turns_and_real_positive_durations (test_sample_runner.SampleRunnerTests) ... ok
+
+----------------------------------------------------------------------
+Ran 18 tests in 1.287s
+
+OK
+
+=== [4] pytest 运行: pytest 05/tests -v ===
+============================= test session starts ==============================
+platform darwin -- Python 3.12.16, pytest-9.2.0, pluggy-1.7.0 -- /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python
+rootdir: /private/var/folders/65/_nbxtd8x66g8pfwnl8hn9w0w0000gn/T/opencode/hw5-worktree
+plugins: anyio-4.16.0
+collecting ... collected 18 items
+
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_failed_tests_have_failed_status_and_real_pytest_output PASSED [  5%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_no_fabricated_tool_args_without_checkpoint PASSED [ 11%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_optional_checkpoint_supplies_real_arguments PASSED [ 16%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_parent_child_links_and_approval_span PASSED [ 22%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_tool_offsets_and_durations_match_gate_and_execute_timestamps PASSED [ 27%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_total_duration_and_timestamps_from_real_audit PASSED [ 33%]
+05/tests/test_convert_audit.py::ConvertAuditRealTraceTests::test_turn_count_step_count_and_token_usage_match_model_audit PASSED [ 38%]
+05/tests/test_convert_audit.py::ConvertDemoAuditTests::test_denied_sensitive_file_becomes_blocked_call PASSED [ 44%]
+05/tests/test_convert_audit.py::ConvertDemoAuditTests::test_human_approval_span_covers_pending_to_approved PASSED [ 50%]
+05/tests/test_convert_audit.py::ConvertDemoAuditTests::test_load_audit_empty_file_raises_value_error PASSED [ 55%]
+05/tests/test_convert_audit.py::ConvertDemoAuditTests::test_load_audit_filter_by_trace_id PASSED [ 61%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_committed_sample_and_embedded_data_are_wellformed PASSED [ 66%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_model_ttft_and_generation_time_sum_to_duration PASSED [ 72%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_offset_and_start_time_consistent_with_trace_start PASSED [ 77%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_real_failures_followed_by_successful_retries PASSED [ 83%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_schema_fields_and_enums PASSED [ 88%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_subagent_parent_child_hierarchy_and_span_containment PASSED [ 94%]
+05/tests/test_sample_runner.py::SampleRunnerTests::test_three_user_turns_and_real_positive_durations PASSED [100%]
+
+============================== 18 passed in 1.32s ==============================
+
+=== [5] 浏览器端到端冒烟测试与截图: node 05/scripts/smoke_browser.mjs --shots ===
+UI 冒烟测试：15/15 项通过

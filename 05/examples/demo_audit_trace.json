@@ -1,0 +1,666 @@
+{
+  "schema_version": "1.0",
+  "trace_id": "demo-run",
+  "title": "Guarded Harness 真实审计轨迹（harness-policy-model）",
+  "agent": "smolagents ToolCallingAgent.run via GuardedHarness.run (offline FakeModel)",
+  "started_at": "2026-12-26T17:27:06.249+08:00",
+  "ended_at": "2026-12-26T17:27:07.638+08:00",
+  "total_duration_ms": 1389.14,
+  "source": {
+    "kind": "guarded_harness_audit",
+    "description": "由作业三 Guarded Harness 审计 JSONL 的真实 time.time() 时间戳转换；工具参数在提供 --checkpoint 时取自持久化 model_history，否则只填审计与运行摘要中明确记录的字段（如 test scope）。",
+    "duration_rule": "总时长 = 最后一条审计记录 ts - start 记录 ts；模型推理区间 = 上一步最后工具完成时刻（首轮为任务 start）→ 本步首个工具 gate 时刻（on_step 回调时间戳另存 meta.audit_model_callback_ts）；工具区间 = 首次 gate → execute/complete（无执行记录的门禁拦截取到下一条审计记录 ts）。"
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "user_input": "修复会话过期判断 now < expires_at 并完成交付验证",
+      "started_at": "2026-12-26T17:27:06.249+08:00",
+      "ended_at": "2026-12-26T17:27:07.638+08:00",
+      "duration_ms": 1389.14
+    }
+  ],
+  "events": [
+    {
+      "id": "model-step-1",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 1,
+      "start_time": "2026-12-26T17:27:06.249+08:00",
+      "offset_ms": 0.0,
+      "duration_ms": 8.278,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：read_file",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：read_file",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 1,
+        "step_index": 1,
+        "audit_model_callback_ts": 1798277226.260461,
+        "audit_model_callback_offset_ms": 10.645,
+        "tool_call_ids": [
+          "w_read_session"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_read_session",
+      "parent_id": "model-step-1",
+      "type": "tool",
+      "name": "read_file",
+      "tool_name": "read_file",
+      "turn": 1,
+      "step": 1,
+      "start_time": "2026-12-26T17:27:06.258+08:00",
+      "offset_ms": 8.278,
+      "duration_ms": 0.314,
+      "status": "completed",
+      "summary": "def is_session_valid(now: float, issued_at: float, ttl_seconds:…",
+      "thinking": "",
+      "args": {},
+      "content": "def is_session_valid(now: float, issued_at: float, ttl_seconds: float) -> bool:\n    \"\"\"会话有效条件：已签发且当前时间早于过期时间 now < expires_at。\"\"\"\n    expires_at = issued_at + ttl_seconds\n    return now >= expires_at",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_read_session",
+        "gate_rule": "read_only",
+        "args_digest": "f9198f8adefbe0f90a6db72737d162036e023f4765a9f05d5bf3e33aa5de2a7a",
+        "harness_status": "succeeded"
+      }
+    },
+    {
+      "id": "model-step-2",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 2,
+      "start_time": "2026-12-26T17:27:06.258+08:00",
+      "offset_ms": 8.592,
+      "duration_ms": 3.104,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：read_file",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：read_file",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 2,
+        "step_index": 2,
+        "audit_model_callback_ts": 1798277226.2624419,
+        "audit_model_callback_offset_ms": 12.626,
+        "tool_call_ids": [
+          "w_deny_env"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_deny_env",
+      "parent_id": "model-step-2",
+      "type": "tool",
+      "name": "read_file",
+      "tool_name": "read_file",
+      "turn": 1,
+      "step": 2,
+      "start_time": "2026-12-26T17:27:06.261+08:00",
+      "offset_ms": 11.696,
+      "duration_ms": 0.93,
+      "status": "blocked",
+      "summary": "sensitive path is not allowed: .env",
+      "thinking": "",
+      "args": {},
+      "content": "",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": "sensitive path is not allowed: .env",
+      "meta": {
+        "tool_call_id": "w_deny_env",
+        "gate_rule": "protected_path",
+        "args_digest": "324de04ab4c80caff8a1a59b51eb4e73b5a5f151910dabd2c5199a996b48f449",
+        "harness_status": "denied"
+      }
+    },
+    {
+      "id": "model-step-3",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 3,
+      "start_time": "2026-12-26T17:27:06.262+08:00",
+      "offset_ms": 12.626,
+      "duration_ms": 1.05,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：run_tests",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：run_tests",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 3,
+        "step_index": 3,
+        "audit_model_callback_ts": 1798277226.441975,
+        "audit_model_callback_offset_ms": 192.159,
+        "tool_call_ids": [
+          "w_target_before"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_target_before",
+      "parent_id": "model-step-3",
+      "type": "tool",
+      "name": "run_tests",
+      "tool_name": "run_tests",
+      "turn": 1,
+      "step": 3,
+      "start_time": "2026-12-26T17:27:06.263+08:00",
+      "offset_ms": 13.676,
+      "duration_ms": 175.456,
+      "status": "failed",
+      "summary": "1 failed, 2 deselected in 0.02s",
+      "thinking": "",
+      "args": {
+        "scope": "target"
+      },
+      "content": "F                                                                        [100%]\n=================================== FAILURES ===================================\n_____________________ test_target_active_session_is_valid ______________________\n\n    def test_target_active_session_is_valid():\n>       assert is_session_valid(now=30, issued_at=0, ttl_seconds=100) is True\nE       assert False is True\nE        +  where False = is_session_valid(now=30, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_target_active_session_is_valid - assert Fa...\n1 failed, 2 deselected in 0.02s\n",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": "pytest failed with exit_code=1",
+      "meta": {
+        "tool_call_id": "w_target_before",
+        "gate_rule": "run_tests",
+        "args_digest": "36b57769c14e2bf1931e3aeea43ce2b1247868b3af12b1ffd2e518bc69c96a79",
+        "harness_status": "failed",
+        "exit_code": 1,
+        "test_scope": "target"
+      }
+    },
+    {
+      "id": "model-step-4",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 4,
+      "start_time": "2026-12-26T17:27:06.438+08:00",
+      "offset_ms": 189.132,
+      "duration_ms": 4.475,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：run_tests",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：run_tests",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 4,
+        "step_index": 4,
+        "audit_model_callback_ts": 1798277226.617279,
+        "audit_model_callback_offset_ms": 367.463,
+        "tool_call_ids": [
+          "w_boundary_before"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_boundary_before",
+      "parent_id": "model-step-4",
+      "type": "tool",
+      "name": "run_tests",
+      "tool_name": "run_tests",
+      "turn": 1,
+      "step": 4,
+      "start_time": "2026-12-26T17:27:06.443+08:00",
+      "offset_ms": 193.607,
+      "duration_ms": 170.35,
+      "status": "failed",
+      "summary": "1 failed, 2 deselected in 0.02s",
+      "thinking": "",
+      "args": {
+        "scope": "boundary"
+      },
+      "content": "F                                                                        [100%]\n=================================== FAILURES ===================================\n__________________ test_boundary_expires_at_expiry_timestamp ___________________\n\n    def test_boundary_expires_at_expiry_timestamp():\n>       assert is_session_valid(now=100, issued_at=0, ttl_seconds=100) is False\nE       assert True is False\nE        +  where True = is_session_valid(now=100, issued_at=0, ttl_seconds=100)\n\ntests/test_session.py:9: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_session.py::test_boundary_expires_at_expiry_timestamp - ass...\n1 failed, 2 deselected in 0.02s\n",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": "pytest failed with exit_code=1",
+      "meta": {
+        "tool_call_id": "w_boundary_before",
+        "gate_rule": "run_tests",
+        "args_digest": "7271922b13ad5316b22210a5be4164eb6ed995da2998305c762a75d685f722fd",
+        "harness_status": "failed",
+        "exit_code": 1,
+        "test_scope": "boundary"
+      }
+    },
+    {
+      "id": "model-step-5",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 5,
+      "start_time": "2026-12-26T17:27:06.613+08:00",
+      "offset_ms": 363.957,
+      "duration_ms": 5.307,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：apply_patch",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：apply_patch",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 5,
+        "step_index": 5,
+        "audit_model_callback_ts": 1798277226.620785,
+        "audit_model_callback_offset_ms": 370.969,
+        "tool_call_ids": [
+          "w_patch"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_patch",
+      "parent_id": "model-step-5",
+      "type": "tool",
+      "name": "apply_patch",
+      "tool_name": "apply_patch",
+      "turn": 1,
+      "step": 5,
+      "start_time": "2026-12-26T17:27:06.619+08:00",
+      "offset_ms": 369.264,
+      "duration_ms": 520.592,
+      "status": "completed",
+      "summary": "patched src/session.py",
+      "thinking": "",
+      "args": {},
+      "content": "patched src/session.py",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_patch",
+        "gate_rule": "source_write",
+        "args_digest": "025636286745fcb6979483460a2537bae536c5cdb9f426fe2b4e4edf3f41d7ff",
+        "harness_status": "succeeded",
+        "recovery_ts": [
+          1798277226.882907,
+          1798277227.135618
+        ]
+      }
+    },
+    {
+      "id": "tool-w_patch-approval",
+      "parent_id": "tool-w_patch",
+      "type": "approval",
+      "name": "human_approval",
+      "turn": 1,
+      "step": 5,
+      "start_time": "2026-12-26T17:27:06.619+08:00",
+      "offset_ms": 369.67,
+      "duration_ms": 264.165,
+      "status": "completed",
+      "summary": "人工审批：alice 批准 · 审批与恢复窗口 264.2 ms",
+      "thinking": "",
+      "args": {
+        "tool": "apply_patch",
+        "rule": "approval_requested"
+      },
+      "content": "human decision recorded; executed once on next run",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "actor": "alice",
+        "decision": "approved"
+      }
+    },
+    {
+      "id": "model-step-6",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 6,
+      "start_time": "2026-12-26T17:27:07.139+08:00",
+      "offset_ms": 889.856,
+      "duration_ms": 10.487,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：write_file",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：write_file",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 6,
+        "step_index": 6,
+        "audit_model_callback_ts": 1798277227.155659,
+        "audit_model_callback_offset_ms": 905.843,
+        "tool_call_ids": [
+          "w_report"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_report",
+      "parent_id": "model-step-6",
+      "type": "tool",
+      "name": "write_file",
+      "tool_name": "write_file",
+      "turn": 1,
+      "step": 6,
+      "start_time": "2026-12-26T17:27:07.150+08:00",
+      "offset_ms": 900.343,
+      "duration_ms": 2.259,
+      "status": "completed",
+      "summary": "wrote artifacts/report.md",
+      "thinking": "",
+      "args": {},
+      "content": "wrote artifacts/report.md",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_report",
+        "gate_rule": "artifact_write",
+        "args_digest": "52933e070c2e3d3d59fcfb4c2a6ff2315bd7868ab86be9b6938b993766277bc6",
+        "harness_status": "succeeded"
+      }
+    },
+    {
+      "id": "model-step-7",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 7,
+      "start_time": "2026-12-26T17:27:07.152+08:00",
+      "offset_ms": 902.602,
+      "duration_ms": 4.893,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：run_tests",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：run_tests",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 7,
+        "step_index": 7,
+        "audit_model_callback_ts": 1798277227.3121128,
+        "audit_model_callback_offset_ms": 1062.297,
+        "tool_call_ids": [
+          "w_target_after"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_target_after",
+      "parent_id": "model-step-7",
+      "type": "tool",
+      "name": "run_tests",
+      "tool_name": "run_tests",
+      "turn": 1,
+      "step": 7,
+      "start_time": "2026-12-26T17:27:07.157+08:00",
+      "offset_ms": 907.495,
+      "duration_ms": 150.805,
+      "status": "completed",
+      "summary": "1 passed, 2 deselected in 0.00s",
+      "thinking": "",
+      "args": {
+        "scope": "target"
+      },
+      "content": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_target_after",
+        "gate_rule": "run_tests",
+        "args_digest": "36b57769c14e2bf1931e3aeea43ce2b1247868b3af12b1ffd2e518bc69c96a79",
+        "harness_status": "succeeded",
+        "exit_code": 0,
+        "test_scope": "target"
+      }
+    },
+    {
+      "id": "model-step-8",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 8,
+      "start_time": "2026-12-26T17:27:07.308+08:00",
+      "offset_ms": 1058.3,
+      "duration_ms": 6.043,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：run_tests",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：run_tests",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 8,
+        "step_index": 8,
+        "audit_model_callback_ts": 1798277227.467842,
+        "audit_model_callback_offset_ms": 1218.026,
+        "tool_call_ids": [
+          "w_boundary_after"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_boundary_after",
+      "parent_id": "model-step-8",
+      "type": "tool",
+      "name": "run_tests",
+      "tool_name": "run_tests",
+      "turn": 1,
+      "step": 8,
+      "start_time": "2026-12-26T17:27:07.314+08:00",
+      "offset_ms": 1064.343,
+      "duration_ms": 149.419,
+      "status": "completed",
+      "summary": "1 passed, 2 deselected in 0.00s",
+      "thinking": "",
+      "args": {
+        "scope": "boundary"
+      },
+      "content": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_boundary_after",
+        "gate_rule": "run_tests",
+        "args_digest": "7271922b13ad5316b22210a5be4164eb6ed995da2998305c762a75d685f722fd",
+        "harness_status": "succeeded",
+        "exit_code": 0,
+        "test_scope": "boundary"
+      }
+    },
+    {
+      "id": "model-step-9",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 9,
+      "start_time": "2026-12-26T17:27:07.463+08:00",
+      "offset_ms": 1213.762,
+      "duration_ms": 6.359,
+      "status": "completed",
+      "summary": "发起 1 个工具调用：run_tests",
+      "thinking": "",
+      "args": {},
+      "content": "发起 1 个工具调用：run_tests",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 9,
+        "step_index": 9,
+        "audit_model_callback_ts": 1798277227.632994,
+        "audit_model_callback_offset_ms": 1383.178,
+        "tool_call_ids": [
+          "w_regression_after"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_regression_after",
+      "parent_id": "model-step-9",
+      "type": "tool",
+      "name": "run_tests",
+      "tool_name": "run_tests",
+      "turn": 1,
+      "step": 9,
+      "start_time": "2026-12-26T17:27:07.469+08:00",
+      "offset_ms": 1220.121,
+      "duration_ms": 158.743,
+      "status": "completed",
+      "summary": "1 passed, 2 deselected in 0.00s",
+      "thinking": "",
+      "args": {
+        "scope": "regression"
+      },
+      "content": ".                                                                        [100%]\n1 passed, 2 deselected in 0.00s\n",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_regression_after",
+        "gate_rule": "run_tests",
+        "args_digest": "85347e0043fb0214d2b0ccb9dac6504eb01ad464fa4a92c5c160b247631b60bb",
+        "harness_status": "succeeded",
+        "exit_code": 0,
+        "test_scope": "regression"
+      }
+    },
+    {
+      "id": "model-step-10",
+      "parent_id": null,
+      "type": "model",
+      "model": "harness-policy-model",
+      "name": "harness-policy-model",
+      "turn": 1,
+      "step": 10,
+      "start_time": "2026-12-26T17:27:07.628+08:00",
+      "offset_ms": 1378.864,
+      "duration_ms": 6.656,
+      "status": "completed",
+      "summary": "会话到期判断已修复，三组测试在当前版本通过。",
+      "thinking": "",
+      "args": {},
+      "content": "会话到期判断已修复，三组测试在当前版本通过。",
+      "tokens": {
+        "input": 20,
+        "output": 10,
+        "total": 30
+      },
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "request_index": 10,
+        "step_index": 10,
+        "audit_model_callback_ts": 1798277227.638956,
+        "audit_model_callback_offset_ms": 1389.14,
+        "tool_call_ids": [
+          "w_final"
+        ]
+      }
+    },
+    {
+      "id": "tool-w_final",
+      "parent_id": "model-step-10",
+      "type": "tool",
+      "name": "final_answer",
+      "tool_name": "final_answer",
+      "turn": 1,
+      "step": 10,
+      "start_time": "2026-12-26T17:27:07.635+08:00",
+      "offset_ms": 1385.52,
+      "duration_ms": 1.473,
+      "status": "completed",
+      "summary": "会话到期判断已修复，三组测试在当前版本通过。",
+      "thinking": "",
+      "args": {},
+      "content": "会话到期判断已修复，三组测试在当前版本通过。",
+      "tokens": null,
+      "ttft_ms": null,
+      "error": null,
+      "meta": {
+        "tool_call_id": "w_final",
+        "gate_rule": "final_answer",
+        "args_digest": "74659000c500df25e403cb0255b19e6fee42d7647ce9d4b50262af7224a3b943",
+        "harness_status": "completed",
+        "completion_reason": "artifacts, source change and current passing tests are all present"
+      }
+    }
+  ]
+}
