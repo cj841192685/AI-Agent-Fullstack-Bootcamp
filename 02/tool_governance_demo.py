@@ -24,7 +24,7 @@ import os
 import re
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Literal
 
@@ -785,6 +785,44 @@ def build_runtime(
     return ToolRuntime(build_tools(), engine, audit_sink), approval_store, audit_sink
 
 
+def _result_summary(result: ToolResult) -> dict[str, Any]:
+    return {
+        "tool_call_id": result.tool_call_id,
+        "tool_name": result.tool_name,
+        "ok": result.ok,
+        "action": result.action,
+        "code": result.code,
+        "content": result.content,
+    }
+
+
+async def run_transfer_demo(
+    runtime: ToolRuntime,
+    approvals: ApprovalStore,
+    audit: AuditSink,
+) -> dict[str, Any]:
+    """经 ToolRuntime.invoke 演示转账审批前 confirm、人工确认执行、脱敏与审计关联。"""
+
+    context = base_context(
+        trace_id="trace_transfer_demo",
+        permissions=frozenset({"transfer:execute"}),
+        allowed_tools=frozenset({"transfer"}),
+    )
+    arguments = {"from_account": "ACC-A-123456", "to_account": "ACC-A-654321", "amount": 200.0}
+    pending = await runtime.invoke(ToolCall("call_tr_confirm", "transfer", arguments), context)
+    approvals.approve("approval_transfer_demo", context, "transfer", arguments)
+    executed = await runtime.invoke(
+        ToolCall("call_tr_exec", "transfer", arguments),
+        replace(context, approval_id="approval_transfer_demo"),
+    )
+    audits = [asdict(record) for record in audit.records if record.trace_id == context.trace_id]
+    return {
+        "pending": _result_summary(pending),
+        "executed": _result_summary(executed),
+        "audits": audits,
+    }
+
+
 async def run_offline_demo() -> None:
     reset_side_effects()
     runtime, approvals, audit = build_runtime()
@@ -824,14 +862,14 @@ async def run_offline_demo() -> None:
     )
 
     for result in results:
-        print(json.dumps(result.__dict__ if hasattr(result, "__dict__") else {
-            "tool_call_id": result.tool_call_id,
-            "tool_name": result.tool_name,
-            "ok": result.ok,
-            "action": result.action,
-            "code": result.code,
-            "content": result.content,
-        }, ensure_ascii=False, default=str))
+        print(json.dumps(_result_summary(result), ensure_ascii=False, default=str))
+
+    transfer_demo = await run_transfer_demo(runtime, approvals, audit)
+    for step, key in (("transfer_unapproved", "pending"), ("transfer_executed", "executed")):
+        print(json.dumps({"step": step, "result": transfer_demo[key]}, ensure_ascii=False, default=str))
+    for record in transfer_demo["audits"]:
+        line = {"step": "transfer_audit", "audit": record}
+        print(json.dumps(line, ensure_ascii=False, default=str))
     print(json.dumps({"side_effects": SIDE_EFFECTS, "audit_records": len(audit.records)}, ensure_ascii=False))
 
 
