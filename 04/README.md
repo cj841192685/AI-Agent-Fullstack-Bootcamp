@@ -18,7 +18,8 @@ task2_rag/
   corpus/             演示后的资料（已改为 20 分钟）
   storage/            最终落盘的向量索引、BM25 索引和 manifest
   scripts/run_demo.py 第二题端到端验证
-scripts/render_terminal.py  将真实命令输出渲染成验收图
+scripts/render_terminal.py  将真实命令输出渲染成验收图（字体跨平台解析，见下）
+scripts/test_render_terminal.py  截图字体解析与降级单测
 artifacts/            6 张验收图、原始运行日志与 summary.json、测试日志
 ```
 
@@ -84,6 +85,11 @@ artifacts/            6 张验收图、原始运行日志与 summary.json、测�
 | pi Vitest 全量单测 `npm test` | 16 个文件，130 passed | `artifacts/tests_task1_typescript.log.txt` |
 | 第一题工作区测试 `pytest tests` | 3 passed | `artifacts/tests_workspace.log.txt` |
 | 第二题离线单测 `pytest task2_rag/tests` | 5 passed | `artifacts/tests_task2_python.log.txt` |
+| 截图字体跨平台单测 `pytest scripts/test_render_terminal.py` | 4 passed | 测试函数见 `scripts/test_render_terminal.py` |
+
+### 截图字体解析（`scripts/render_terminal.py`）
+
+按优先级解析可用字体路径：显式参数 `font_path` → 环境变量 `RENDER_TERMINAL_FONT` → `CJK_FONT_CANDIDATES` 候选列表（macOS PingFang/冬青黑体/华文黑体，Linux Noto Sans CJK、文泉驿微黑/正黑、Droid Sans Fallback，取第一个 `os.path.isfile` 为真的路径）。若全部不存在或传入路径不可用，降级到 PIL `ImageFont.load_default(size=...)` 继续渲染，不抛 `FileNotFoundError` 中断。跨平台分支证据：`test_resolve_cjk_font_picks_macos_path`、`test_resolve_cjk_font_picks_linux_noto_path`、`test_resolve_cjk_font_honors_env_and_explicit_path`、`test_render_terminal_falls_back_without_chinese_font`（mock `os.path.isfile` 覆盖 macOS、Linux Noto、环境变量/显式参数优先级及无中文字体降级）。
 
 ### 复现命令
 
@@ -103,8 +109,8 @@ cd ../..
 # 第一题端到端演示（使用当前 shell 的 node，要求 >=22.19）
 .venv/bin/python task1_memory/scripts/run_demo.py
 
-# 第二题离线单测
-PYTHONPATH=task2_rag .venv/bin/python -m pytest task2_rag/tests -q
+# 第二题离线单测与截图字体跨平台单测
+PYTHONPATH=task2_rag .venv/bin/python -m pytest task2_rag/tests scripts/test_render_terminal.py -q
 
 # 第二题真实 Embedding + 真实模型演示
 DEEPSEEK_API_KEY=... PYTHONPATH=task2_rag .venv/bin/python task2_rag/scripts/run_demo.py

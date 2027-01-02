@@ -2,19 +2,51 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
-FONT_PATH = "/System/Library/Fonts/PingFang.ttc"
+FONT_ENV_VAR = "RENDER_TERMINAL_FONT"
+CJK_FONT_CANDIDATES = (
+    "/System/Library/Fonts/PingFang.ttc",
+    "/System/Library/Fonts/Hiragino Sans GB.ttc",
+    "/System/Library/Fonts/STHeiti Light.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.otf",
+    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+    "/usr/share/fonts/wqy-microhei/wqy-microhei.ttc",
+    "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+    "/usr/share/fonts/droid/DroidSansFallbackFull.ttf",
+)
 
 
-def render_terminal(path: Path, title: str, body: str, width: int = 1800) -> None:
-    font = ImageFont.truetype(FONT_PATH, 22)
-    title_font = ImageFont.truetype(FONT_PATH, 28)
-    small = ImageFont.truetype(FONT_PATH, 19)
+def resolve_cjk_font_path(font_path: str | None = None) -> str | None:
+    requested = font_path or os.environ.get(FONT_ENV_VAR)
+    for candidate in ((requested,) if requested else ()) + CJK_FONT_CANDIDATES:
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def load_font(size: int, font_path: str | None = None):
+    resolved = resolve_cjk_font_path(font_path)
+    if resolved is None:
+        return ImageFont.load_default(size=size)
+    return ImageFont.truetype(resolved, size)
+
+
+def render_terminal(
+    path: Path, title: str, body: str, width: int = 1800, font_path: str | None = None
+) -> None:
+    font = load_font(22, font_path)
+    title_font = load_font(28, font_path)
+    small = load_font(19, font_path)
     draw_probe = ImageDraw.Draw(Image.new("RGB", (width, 100)))
     lines: list[tuple[str, str]] = []
     for raw in ANSI.sub("", body).splitlines():
