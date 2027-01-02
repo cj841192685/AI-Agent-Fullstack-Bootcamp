@@ -1,8 +1,8 @@
 command: /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/scripts/recovery_worker.py decide --root /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/demo_workspace --trace demo-run --approve true --actor alice
-worker_pid: 26372
+worker_pid: 6642
 returncode: 0
 
 --- stdout ---
-WORKER_JSON={"token": "fd71de63063743e78d2a462d2988f329", "approved": true, "used": false, "actor": "alice", "task_digest": "25656b4a979c65009125b6713bf54ed1d6d6568243e3caaae571f191a056161f", "tool_call_id": "w_patch", "tool": "apply_patch", "status": "running", "worker_pid": 26372}
+WORKER_JSON={"token": "67f4a4bd7b764cb6bc9d38a253084e1e", "approved": true, "used": false, "actor": "alice", "run_id": "demo-run", "task_digest": "25656b4a979c65009125b6713bf54ed1d6d6568243e3caaae571f191a056161f", "tool_call_id": "w_patch", "tool": "apply_patch", "status": "running", "worker_pid": 6642}
 
 --- stderr ---

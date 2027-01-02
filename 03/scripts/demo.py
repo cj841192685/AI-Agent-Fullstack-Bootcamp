@@ -74,12 +74,28 @@ def run_main_demo() -> dict[str, object]:
     )
     assert phase2["approved"] is True
 
+    artifact_pause, _, pid3a = run_worker(
+        ["resume-run", "--root", str(demo_root), "--trace", trace],
+        "worker_artifact_pause.txt",
+    )
+    assert artifact_pause["status"] == "waiting_approval", artifact_pause
+    assert artifact_pause["pending_tool_call_id"] == "w_report"
+    assert artifact_pause["report_exists"] is False, "artifact must not be written before approval"
+    assert PATCH_REPLACE in artifact_pause["patch_file_content"]
+
+    artifact_decide, _, pid4 = run_worker(
+        ["decide", "--root", str(demo_root), "--trace", trace, "--approve", "true", "--actor", "bob"],
+        "worker_artifact_decide.txt",
+    )
+    assert artifact_decide["approved"] is True
+
     phase3, _, pid3 = run_worker(
         ["resume-run", "--root", str(demo_root), "--trace", trace],
         "worker_phase3.txt",
     )
     assert phase3["status"] == "completed", phase3
     assert phase3["completion_ok"] is True
+    assert phase3["report_exists"] is True
 
     second_consume, _, _ = run_worker(
         [
@@ -123,8 +139,20 @@ def run_main_demo() -> dict[str, object]:
     ]
     assert len(final_complete) == 1
 
+    sandbox_allow = [e for e in audit_entries if e["phase"] == "sandbox" and e["decision"] == "allow"]
+    sandbox_deny_env = [
+        e for e in audit_entries if e["phase"] == "sandbox" and e["tool_call_id"] == "w_deny_env" and e["decision"] == "deny"
+    ]
+    state_transitions = [e for e in audit_entries if e["phase"] == "state" and e["rule"] == "state_transition"]
+    checkpoint_saves = [e for e in audit_entries if e["phase"] == "checkpoint" and e["rule"] == "checkpoint_saved"]
+    run_ids_consistent = all(e.get("run_id") == trace for e in audit_entries)
+    seq_continuous = [e.get("seq") for e in audit_entries] == list(range(1, len(audit_entries) + 1))
+    assert sandbox_allow and sandbox_deny_env and state_transitions and checkpoint_saves
+    assert run_ids_consistent and seq_continuous
+
     run_record = {
         "trace_id": trace,
+        "run_id": trace,
         "task": state.task,
         "runner": "smolagents ToolCallingAgent.run via GuardedHarness.run (offline FakeModel)",
         "status": state.status.value,
@@ -155,6 +183,10 @@ def run_main_demo() -> dict[str, object]:
             "final_source_digest_matches_all_test_evidence": all(
                 ev.source_digest == ws.source_digest() for ev in state.evidence.values()
             ),
+            "successful_and_denied_sandbox_checks_audited": bool(sandbox_allow) and bool(sandbox_deny_env),
+            "state_transitions_and_checkpoints_audited": bool(state_transitions) and bool(checkpoint_saves),
+            "audit_run_id_and_continuous_seq": run_ids_consistent and seq_continuous,
+            "artifact_write_required_approval_before_disk": artifact_pause["report_exists"] is False,
         },
     }
 
@@ -193,12 +225,18 @@ def run_main_demo() -> dict[str, object]:
     budget1 = phase1["budget"]
     budget3 = phase3["budget"]
     resume_record = {
-        "summary": "跨三个独立 Python 子进程验证审批持久化、预算连续、模型历史恢复与写操作一次性执行",
-        "distinct_process_pids": [pid1, pid2, pid3],
-        "distinct_processes_verified": len({pid1, pid2, pid3}) == 3,
+        "summary": "跨五个独立 Python 子进程验证源码补丁与产物写入分别经人工审批后落盘、run_id 绑定、预算与历史连续及写操作一次性执行",
+        "run_id": trace,
+        "run_id_consistent_across_processes": all(
+            item.get("run_id") == trace for item in (phase1, phase2, artifact_pause, artifact_decide, phase3)
+        ),
+        "distinct_process_pids": [pid1, pid2, pid3a, pid4, pid3],
+        "distinct_processes_verified": len({pid1, pid2, pid3a, pid4, pid3}) == 5,
         "worker_logs": [
             "artifacts/worker_phase1.txt",
             "artifacts/worker_decide.txt",
+            "artifacts/worker_artifact_pause.txt",
+            "artifacts/worker_artifact_decide.txt",
             "artifacts/worker_phase3.txt",
             "artifacts/worker_second_consume.txt",
             "artifacts/worker_crash.txt",
@@ -221,10 +259,21 @@ def run_main_demo() -> dict[str, object]:
             "actor": phase2["actor"],
             "tool": phase2["tool"],
             "tool_call_id": phase2["tool_call_id"],
+            "run_id_bound": phase2.get("run_id"),
             "task_digest_bound": bool(phase2["task_digest"]),
         },
-        "resume_in_third_process": {
-            "child_pid": pid3,
+        "artifact_write_approval": {
+            "pause_child_pid": pid3a,
+            "pending_tool_call_id": artifact_pause["pending_tool_call_id"],
+            "report_exists_before_approval": artifact_pause["report_exists"],
+            "decision_child_pid": pid4,
+            "decision_run_id": artifact_decide.get("run_id"),
+            "executed_in_resume_child_pid": pid3,
+            "report_exists_after_approval": phase3["report_exists"],
+            "report_chars_after_approval": phase3["report_chars"],
+        },
+        "resume_and_completion": {
+            "final_resume_child_pid": pid3,
             "status": phase3["status"],
             "stop_reason": phase3["stop_reason"],
             "step_index": phase3["step_index"],
@@ -265,7 +314,9 @@ def run_main_demo() -> dict[str, object]:
         },
     }
 
-    assert resume_record["distinct_processes_verified"]
+    assert resume_record["distinct_processes_verified"] and resume_record["run_id_consistent_across_processes"]
+    assert resume_record["artifact_write_approval"]["report_exists_before_approval"] is False
+    assert resume_record["artifact_write_approval"]["report_exists_after_approval"] is True
     assert resume_record["write_executed_exactly_once"]["approved_patch_execute_count_in_audit"] == 1
     assert resume_record["write_executed_exactly_once"]["approved_patch_execute_tool_call_ids"] == ["w_patch"]
     assert phase3["history_restored_prior_tool_id"] and phase3["history_restored_prefail_observation"]

@@ -189,3 +189,60 @@ def test_workspace_diff_and_digests(workspace):
     test_digest = workspace.source_digest()
     workspace.write_text("tests/test_ok.py", "def test_ok():\n    assert (3 * 3) == 9\n", overwrite=True)
     assert workspace.source_digest() != test_digest, "modifying tests must invalidate test evidence"
+
+
+def test_subprocess_environment_filters_parent_credentials_with_non_tautology_control(
+    workspace, monkeypatch
+):
+    import subprocess
+    from pathlib import Path
+    from guarded_harness.workspace import sandbox_environment
+
+    fake_secrets = {
+        "DEEPSEEK_API_KEY": "sk-fake-deepseek-canary-111",
+        "OPENAI_API_KEY": "sk-fake-openai-canary-222",
+        "ANTHROPIC_API_KEY": "sk-fake-anthropic-canary-333",
+        "GITHUB_TOKEN": "ghp_fake_canary_444",
+        "CUSTOM_SECRET": "custom-secret-canary-555",
+    }
+    for key, value in fake_secrets.items():
+        monkeypatch.setenv(key, value)
+
+    names_literal = repr(list(fake_secrets.keys()))
+    (workspace.root / "tests" / "test_env_probe.py").write_text(
+        "import os\n"
+        f"FORBIDDEN = {names_literal}\n"
+        "def test_probe_has_no_parent_credentials():\n"
+        "    leaked = [k for k in FORBIDDEN if k in os.environ]\n"
+        "    assert leaked == [], 'credential keys visible in child'\n"
+        "    for key in ('PATH', 'PYTHONPATH', 'HOME', 'LANG'):\n"
+        "        assert key in os.environ\n",
+        encoding="utf-8",
+    )
+
+    control = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "tests/test_env_probe.py"],
+        cwd=str(workspace.root),
+        env=dict(os.environ),
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+    assert control.returncode != 0, "probe must fail when full parent env is passed (proves non-tautology)"
+
+    sandbox_env = sandbox_environment(Path(workspace.root))
+    assert set(sandbox_env) == {"PATH", "PYTHONPATH", "HOME", "LANG"}
+
+    result = workspace.run_command(
+        ["python", "-m", "pytest", "-q", "tests/test_env_probe.py"], timeout=20
+    )
+    assert result.ok, result.stdout + result.stderr
+    tests_result = workspace.run_tests("all", timeout=20)
+    assert tests_result.ok, tests_result.stdout + tests_result.stderr
+
+    h = GuardedHarness(workspace)
+    h.start("verify credential filtering leaves no secret in audit", trace_id="env-audit")
+    audit_text = "\n".join(str(e) for e in h.audit.read("env-audit"))
+    combined = result.stdout + result.stderr + tests_result.stdout + tests_result.stderr + audit_text
+    for secret in fake_secrets.values():
+        assert secret not in combined

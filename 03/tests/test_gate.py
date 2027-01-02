@@ -37,15 +37,37 @@ def test_gate_denies_path_escape(workspace):
     assert decision.rule == "path_escape"
 
 
-def test_gate_allows_artifact_write_but_requires_approval_for_source(workspace):
+def test_gate_requires_approval_for_both_source_and_artifact_writes(workspace):
     gate = Gate(workspace)
     artifact = gate.evaluate(ToolCall("c3", "write_file", {"path": "artifacts/report.md", "content": "ok"}))
     source = gate.evaluate(
         ToolCall("c4", "write_file", {"path": "src/app.py", "content": "value = 2\n", "overwrite": True})
     )
-    assert artifact.action is DecisionAction.ALLOW
+    assert artifact.action is DecisionAction.REQUIRE_APPROVAL
     assert source.action is DecisionAction.REQUIRE_APPROVAL
-    assert source.rule == "source_write"
+    assert artifact.rule == "write_approval" and source.rule == "write_approval"
+
+    approved = gate.request_approval(
+        ToolCall("c3", "write_file", {"path": "artifacts/report.md", "content": "ok"}),
+        run_id="run-gate",
+        task="写产物",
+    )
+    store_record = gate.approvals.decide(approved.token, approved=True, actor="human")
+    assert store_record.approved is True
+    allowed_artifact = gate.evaluate(
+        ToolCall("c3", "write_file", {"path": "artifacts/report.md", "content": "ok"}),
+        approval_token=approved.token,
+        task="写产物",
+        run_id="run-gate",
+    )
+    wrong_run_artifact = gate.evaluate(
+        ToolCall("c3", "write_file", {"path": "artifacts/report.md", "content": "ok"}),
+        approval_token=approved.token,
+        task="写产物",
+        run_id="another-run",
+    )
+    assert allowed_artifact.action is DecisionAction.ALLOW
+    assert wrong_run_artifact.action is DecisionAction.DENY and wrong_run_artifact.rule == "approval_invalid"
 
 
 @pytest.mark.parametrize(
@@ -146,36 +168,51 @@ def test_approval_bound_to_task_tool_call_args_expiry_and_decided_once(tmp_path,
     store = ApprovalStore(tmp_path / "approvals.json")
     gate = Gate(workspace, approvals=store)
     call = ToolCall("c6", "apply_patch", {"path": "src/app.py", "search": "value = 1", "replace": "value = 2"})
-    record = gate.request_approval(call, task="修复会话 A", ttl_seconds=60)
+    record = gate.request_approval(call, run_id="run-a", task="修复会话 A", ttl_seconds=60)
 
-    assert store.validate_for(record.token, call, task="修复会话 A").token == record.token
+    assert record.run_id == "run-a"
+    assert store.validate_for(record.token, call, run_id="run-a", task="修复会话 A").token == record.token
+    with pytest.raises(ValueError, match="run"):
+        store.validate_for(record.token, call, run_id="run-b", task="修复会话 A")
     with pytest.raises(ValueError, match="task"):
-        store.validate_for(record.token, call, task="另一个任务")
+        store.validate_for(record.token, call, run_id="run-a", task="另一个任务")
     with pytest.raises(ValueError, match="different tool"):
-        store.validate_for(record.token, ToolCall("c6", "write_file", call.arguments), task="修复会话 A")
+        store.validate_for(
+            record.token, ToolCall("c6", "write_file", call.arguments), run_id="run-a", task="修复会话 A"
+        )
     with pytest.raises(ValueError, match="tool call"):
-        store.validate_for(record.token, ToolCall("other-id", call.name, call.arguments), task="修复会话 A")
+        store.validate_for(
+            record.token, ToolCall("other-id", call.name, call.arguments), run_id="run-a", task="修复会话 A"
+        )
     with pytest.raises(ValueError, match="arguments"):
         store.validate_for(
             record.token,
             ToolCall("c6", call.name, {"path": "src/app.py", "search": "other", "replace": "x"}),
+            run_id="run-a",
             task="修复会话 A",
         )
 
     store.decide(record.token, approved=True, actor="alice")
     with pytest.raises(ValueError, match="already"):
         store.decide(record.token, approved=True, actor="alice")
+    with pytest.raises(ValueError, match="run"):
+        store.consume(record.token, call, run_id="run-b", task="修复会话 A")
+    consumed = store.consume(record.token, call, run_id="run-a", task="修复会话 A")
+    assert consumed.used is True and consumed.run_id == "run-a"
 
-    short = gate.request_approval(ToolCall("c7", "apply_patch", call.arguments), task="修复会话 A", ttl_seconds=0.01)
+    short = gate.request_approval(
+        ToolCall("c7", "apply_patch", call.arguments), run_id="run-a", task="修复会话 A", ttl_seconds=0.01
+    )
     time.sleep(0.03)
     with pytest.raises(ValueError, match="expired"):
-        store.validate_for(short.token, ToolCall("c7", "apply_patch", call.arguments), task="修复会话 A")
+        store.validate_for(short.token, ToolCall("c7", "apply_patch", call.arguments), run_id="run-a", task="修复会话 A")
 
 
 def test_approval_cross_process_binding_decision_and_single_consume(tmp_path, workspace):
     store = ApprovalStore(tmp_path / "approvals.json")
     call = ToolCall("xp-call-1", "apply_patch", {"path": "src/app.py", "search": "1", "replace": "2"})
-    record = store.issue(call, task="跨进程任务", ttl_seconds=60)
+    record = store.issue(call, run_id="xp-run-1", task="跨进程任务", ttl_seconds=60)
+    assert record.run_id == "xp-run-1"
 
     script = """
 import sys
@@ -187,15 +224,23 @@ call = ToolCall("xp-call-1", "apply_patch", {"path": "src/app.py", "search": "1"
 mode = sys.argv[2]
 if mode == "validate":
     try:
-        store.validate_for(sys.argv[3], call, task="错误任务")
+        store.validate_for(sys.argv[3], call, run_id="xp-run-1", task="错误任务")
     except ValueError:
         pass
     else:
         raise SystemExit("wrong task accepted")
-    store.validate_for(sys.argv[3], call, task="跨进程任务")
+    try:
+        store.validate_for(sys.argv[3], call, run_id="xp-run-2", task="跨进程任务")
+    except ValueError:
+        pass
+    else:
+        raise SystemExit("wrong run accepted")
+    reloaded = store.validate_for(sys.argv[3], call, run_id="xp-run-1", task="跨进程任务")
+    if reloaded.run_id != "xp-run-1":
+        raise SystemExit("persisted run_id missing")
     store.decide(sys.argv[3], approved=True, actor="subprocess-alice")
 elif mode == "consume":
-    store.consume(sys.argv[3], call, task="跨进程任务")
+    store.consume(sys.argv[3], call, run_id="xp-run-1", task="跨进程任务")
 """
     env = {**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])}
     subprocess.run(
@@ -215,7 +260,7 @@ elif mode == "consume":
     )
     assert ApprovalStore(store.path).get(record.token).used is True
     with pytest.raises(ValueError, match="used"):
-        store.consume(record.token, call, task="跨进程任务")
+        store.consume(record.token, call, run_id="xp-run-1", task="跨进程任务")
 
 
 def test_denied_call_produces_auditable_decision(tmp_path, workspace):
@@ -240,3 +285,37 @@ def test_denied_call_produces_auditable_decision(tmp_path, workspace):
     assert entries[0]["decision"] == "deny"
     assert entries[0]["actor"] == "system"
     assert entries[0]["tool_call_id"] == "c8"
+
+
+def test_persisted_approval_json_and_cross_run_token_reuse_rejected(tmp_path, workspace):
+    import json as json_mod
+
+    from guarded_harness.models import TaskStatus
+    from guarded_harness.harness import GuardedHarness
+
+    call_args = {"path": "src/app.py", "content": "value = 3\n", "overwrite": True}
+    h1 = GuardedHarness(workspace)
+    h1.start("相同任务文本", trace_id="run-alpha")
+    token_record = h1.gate.request_approval(
+        ToolCall("shared-call", "write_file", call_args),
+        run_id=h1.state.run_id,
+        task=h1.state.task,
+    )
+    raw_json = json_mod.loads((workspace.root / ".harness" / "approvals.json").read_text(encoding="utf-8"))
+    persisted = raw_json[token_record.token]
+    assert persisted["run_id"] == "run-alpha" and persisted["task_digest"]
+
+    h2 = GuardedHarness(workspace)
+    h2.start("相同任务文本", trace_id="run-beta")
+    assert h2.state.run_id != token_record.run_id and h2.state.status is TaskStatus.RUNNING
+
+    tool_call = ToolCall("shared-call", "write_file", call_args)
+    decision = h2.gate.evaluate(
+        tool_call,
+        task=h2.state.task,
+        run_id=h2.state.run_id,
+        approval_token=token_record.token,
+    )
+    assert decision.action is DecisionAction.DENY and decision.rule == "approval_invalid"
+    with pytest.raises(ValueError, match="run"):
+        h2.gate.approvals.consume(token_record.token, tool_call, run_id=h2.state.run_id, task=h2.state.task)

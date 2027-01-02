@@ -10,7 +10,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .models import RunState, TaskStatus
+from .audit import AuditLog
+from .models import AuditPhase, RunState, TaskStatus
 
 ALLOWED_TRANSITIONS: dict[TaskStatus, frozenset[TaskStatus]] = {
     TaskStatus.CREATED: frozenset({TaskStatus.RUNNING, TaskStatus.FAILED}),
@@ -25,11 +26,30 @@ class InvalidTransition(ValueError):
     pass
 
 
-def transition(state: RunState, target: TaskStatus) -> RunState:
+def transition(
+    state: RunState,
+    target: TaskStatus,
+    audit: AuditLog | None = None,
+    tool_call_id: str = "",
+) -> RunState:
     if target not in ALLOWED_TRANSITIONS[state.status]:
         raise InvalidTransition(f"cannot transition {state.status.value} -> {target.value}")
+    previous = state.status
     state.status = target
     state.updated_at = time.time()
+    if audit is not None:
+        call_id = tool_call_id or (state.pending_tool_call.tool_call_id if state.pending_tool_call else "")
+        audit.record(
+            trace_id=state.trace_id,
+            phase=AuditPhase.STATE,
+            tool_call_id=call_id,
+            tool="harness",
+            rule="state_transition",
+            decision=target.value,
+            actor="system",
+            reason=f"{previous.value} -> {target.value}",
+            extra={"from_status": previous.value, "to_status": target.value},
+        )
     return state
 
 

@@ -178,11 +178,22 @@ def test_independent_process_external_workspace_change_stops(tmp_path, worker):
 def test_independent_process_approved_write_runs_once_and_completes(tmp_path, worker):
     root = tmp_path / "xproc_ok"
     p1, _ = worker(["pause-approval", "--root", str(root), "--trace", "ok-t", "--init"])
-    d, _ = worker(["decide", "--root", str(root), "--trace", "ok-t", "--approve", "true", "--actor", "alice"])
+    d1, _ = worker(["decide", "--root", str(root), "--trace", "ok-t", "--approve", "true", "--actor", "alice"])
+    p2, _ = worker(["resume-run", "--root", str(root), "--trace", "ok-t"])
+
+    assert p2["status"] == "waiting_approval" and p2["pending_tool_call_id"] == "w_report"
+    assert p2["report_exists"] is False, "artifact report must not touch disk before its approval"
+    assert not (root / "artifacts" / "report.md").exists()
+
+    d2, _ = worker(["decide", "--root", str(root), "--trace", "ok-t", "--approve", "true", "--actor", "bob"])
     p3, _ = worker(["resume-run", "--root", str(root), "--trace", "ok-t"])
 
-    assert len({p1["worker_pid"], d["worker_pid"], p3["worker_pid"]}) == 3
+    pids = {p1["worker_pid"], d1["worker_pid"], p2["worker_pid"], d2["worker_pid"], p3["worker_pid"]}
+    assert len(pids) == 5, "five distinct OS processes must participate"
+    assert {p1["run_id"], d1["run_id"], p2["run_id"], d2["run_id"], p3["run_id"]} == {"ok-t"}
+    assert d1["run_id"] == d2["run_id"] == "ok-t"
     assert p3["status"] == "completed" and p3["stop_reason"] == "completed"
+    assert p3["report_exists"] is True
     assert p3["budget"]["limits"] == p1["budget"]["limits"]
     assert p3["step_index"] > p1["step_index"]
     assert p3["history_restored_prior_tool_id"] and p3["history_restored_prefail_observation"]
@@ -192,5 +203,9 @@ def test_independent_process_approved_write_runs_once_and_completes(tmp_path, wo
     audit = AuditLog(root / ".harness" / "audit.jsonl")
     entries = audit.read("ok-t")
     patch_exec = [e for e in entries if e["phase"] == "execute" and e["tool_call_id"] == "w_patch"]
+    report_exec = [e for e in entries if e["phase"] == "execute" and e["tool_call_id"] == "w_report"]
     assert len(patch_exec) == 1 and patch_exec[0]["tool"] == "apply_patch"
+    assert len(report_exec) == 1 and report_exec[0]["tool"] == "write_file"
+    consumed = [e for e in entries if e["phase"] == "approval" and e["rule"] == "approval_consumed"]
+    assert len(consumed) == 2 and all(e["run_id"] == "ok-t" for e in consumed)
     assert audit.verify_chain()

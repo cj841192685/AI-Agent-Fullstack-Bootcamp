@@ -19,14 +19,17 @@ class AuditLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
-    def _last_hash(self) -> str:
+    def _last_hash_and_seq(self) -> tuple[str, int]:
+        last_hash = "0" * 64
+        last_seq = 0
         if not self.path.exists():
-            return "0" * 64
-        last = "0" * 64
+            return last_hash, last_seq
         for line in self.path.read_text(encoding="utf-8").splitlines():
             if line.strip():
-                last = json.loads(line).get("hash", last)
-        return last
+                item = json.loads(line)
+                last_hash = item.get("hash", last_hash)
+                last_seq = int(item.get("seq", last_seq))
+        return last_hash, last_seq
 
     def record(
         self,
@@ -38,14 +41,18 @@ class AuditLog:
         rule: str,
         decision: str,
         actor: str,
+        run_id: str | None = None,
         reason: str = "",
         args_digest: str = "",
         result: str = "",
         extra: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         with self._lock:
+            prev_hash, last_seq = self._last_hash_and_seq()
             entry: dict[str, Any] = {
+                "seq": last_seq + 1,
                 "ts": time.time(),
+                "run_id": run_id or trace_id,
                 "trace_id": trace_id,
                 "phase": phase.value,
                 "tool_call_id": tool_call_id,
@@ -60,7 +67,7 @@ class AuditLog:
             for key, value in (extra or {}).items():
                 if key not in entry and key != "hash" and key != "prev_hash":
                     entry[key] = value
-            entry["prev_hash"] = self._last_hash()
+            entry["prev_hash"] = prev_hash
             payload = json.dumps(entry, sort_keys=True, ensure_ascii=False)
             entry["hash"] = hashlib.sha256(payload.encode("utf-8")).hexdigest()
             with self.path.open("a", encoding="utf-8") as handle:

@@ -1,5 +1,6 @@
 {
   "trace_id": "demo-run",
+  "run_id": "demo-run",
   "task": "修复会话过期判断 now < expires_at 并完成交付验证",
   "runner": "smolagents ToolCallingAgent.run via GuardedHarness.run (offline FakeModel)",
   "status": "completed",
@@ -83,7 +84,7 @@
       "index": 4,
       "tool_call_id": "w_patch",
       "tool": "apply_patch",
-      "gate_rule": "source_write",
+      "gate_rule": "write_approval",
       "gate_decision": "require_approval",
       "approval": "approved by alice",
       "completion_decision": "",
@@ -100,9 +101,9 @@
       "index": 5,
       "tool_call_id": "w_report",
       "tool": "write_file",
-      "gate_rule": "artifact_write",
-      "gate_decision": "allow",
-      "approval": "",
+      "gate_rule": "write_approval",
+      "gate_decision": "require_approval",
+      "approval": "approved by bob",
       "completion_decision": "",
       "status": "succeeded",
       "ok": true,
@@ -285,12 +286,16 @@
     "output_tokens": 100,
     "total_tokens": 300
   },
-  "audit_entries": 43,
+  "audit_entries": 102,
   "audit_chain_valid": true,
   "linkage_checks": {
     "all_tool_steps_including_final_have_gate_audit_by_tool_call_id": true,
     "final_answer_allowed_by_completion_audit": true,
     "denied_gate_audit_has_rule_decision_actor_tool_call_id": true,
-    "final_source_digest_matches_all_test_evidence": true
+    "final_source_digest_matches_all_test_evidence": true,
+    "successful_and_denied_sandbox_checks_audited": true,
+    "state_transitions_and_checkpoints_audited": true,
+    "audit_run_id_and_continuous_seq": true,
+    "artifact_write_required_approval_before_disk": true
   }
 }

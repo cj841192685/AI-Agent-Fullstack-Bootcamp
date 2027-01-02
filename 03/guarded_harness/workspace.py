@@ -56,6 +56,16 @@ def _truncate_tail(text: str, max_chars: int) -> tuple[str, bool]:
     return marker + text[-max_chars:], True
 
 
+def sandbox_environment(root: Path) -> dict[str, str]:
+    """子进程环境白名单：仅传基础运行变量，不继承父进程凭据与密钥。"""
+    return {
+        "PATH": os.environ.get("PATH", ""),
+        "PYTHONPATH": str(root),
+        "HOME": str(root),
+        "LANG": os.environ.get("LANG", "C.UTF-8"),
+    }
+
+
 @dataclass
 class CommandResult:
     command: list[str]
@@ -325,12 +335,7 @@ class Workspace:
         display_command: list[str] | None = None,
     ) -> CommandResult:
         workdir = self.resolve(cwd, must_exist=True)
-        env = {
-            "PATH": os.environ.get("PATH", ""),
-            "PYTHONPATH": str(self.root),
-            "HOME": str(self.root),
-            "LANG": os.environ.get("LANG", "C.UTF-8"),
-        }
+        env = sandbox_environment(self.root)
         shown = display_command if display_command is not None else argv
         if cancel_event is not None and cancel_event.is_set():
             return CommandResult(shown, 130, "", "cancelled before start", cancelled=True)

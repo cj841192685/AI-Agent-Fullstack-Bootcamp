@@ -57,11 +57,21 @@ def finish_script() -> list:
     ]
 
 
+def remaining_finish_script(h: GuardedHarness) -> list:
+    seen_ids = {
+        tc["id"]
+        for item in (h.state.model_history if h.state else [])
+        for tc in item.get("tool_calls", [])
+    }
+    return [msg for msg in finish_script() if msg.tool_calls[0].id not in seen_ids]
+
+
 def state_brief(h: GuardedHarness) -> dict[str, object]:
     state = h.state
     assert state is not None
     return {
         "trace_id": state.trace_id,
+        "run_id": state.run_id,
         "status": state.status.value,
         "stop_reason": state.stop_reason.value if state.stop_reason else None,
         "step_index": state.step_index,
@@ -123,6 +133,7 @@ def main() -> None:
                 "approved": record.approved if record else None,
                 "used": record.used if record else None,
                 "actor": record.actor if record else "",
+                "run_id": record.run_id if record else "",
                 "task_digest": record.task_digest if record else "",
                 "tool_call_id": record.tool_call_id if record else "",
                 "tool": record.tool if record else "",
@@ -142,20 +153,24 @@ def main() -> None:
             brief["budget_at_load"] = budget_at_load
             emit(brief)
             return
-        model = FakeModel(finish_script())
+        model = FakeModel(remaining_finish_script(h))
         result = h.run(model=model)
         all_text = model.all_seen_text()
+        report_path = root / "artifacts" / "report.md"
         brief = state_brief(h)
         brief.update(
             {
                 "load_blocked": False,
                 "budget_at_load": budget_at_load,
+                "needs_approval": result.needs_approval,
                 "completion_ok": bool(result.completion.ok) if result.completion else False,
                 "completion": result.completion.to_dict() if result.completion else None,
                 "history_restored_prior_tool_id": "w_patch" in all_text,
                 "history_restored_prefail_observation": "1 failed" in all_text,
                 "model_calls_made": model.index,
                 "patch_file_content": (root / "src" / "session.py").read_text(encoding="utf-8"),
+                "report_exists": report_path.is_file(),
+                "report_chars": report_path.stat().st_size if report_path.is_file() else 0,
                 "diff": h.workspace.diff(),
                 "test_runs": result.state.test_runs,
                 "steps": step_report(h),
@@ -258,7 +273,9 @@ def main() -> None:
                 tool_call = step.tool_call
         h = GuardedHarness(Workspace(root), completion=contract())
         try:
-            h.gate.approvals.consume(args.token, tool_call, task=checkpoint.task)
+            h.gate.approvals.consume(
+                args.token, tool_call, run_id=checkpoint.run_id, task=checkpoint.task
+            )
         except ValueError as exc:
             emit({"second_consume_rejected": True, "error": str(exc)})
         else:

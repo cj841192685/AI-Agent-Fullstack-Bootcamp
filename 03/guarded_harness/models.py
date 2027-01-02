@@ -41,6 +41,9 @@ class StopReason(str, Enum):
 class AuditPhase(str, Enum):
     START = "start"
     GATE = "gate"
+    SANDBOX = "sandbox"
+    STATE = "state"
+    CHECKPOINT = "checkpoint"
     APPROVAL = "approval"
     INTENT = "intent"
     EXECUTE = "execute"
@@ -101,6 +104,8 @@ class Decision:
     tool_call_id: str = ""
     actor: str = "system"
     args_digest: str = ""
+    sandbox_checked: bool = False
+    sandbox_rule: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -116,6 +121,8 @@ class Decision:
             tool_call_id=str(data.get("tool_call_id", "")),
             actor=str(data.get("actor", "system")),
             args_digest=str(data.get("args_digest", "")),
+            sandbox_checked=bool(data.get("sandbox_checked", False)),
+            sandbox_rule=str(data.get("sandbox_rule", "")),
         )
 
 
@@ -237,6 +244,10 @@ class RunState:
     created_at: float = 0.0
     updated_at: float = 0.0
 
+    @property
+    def run_id(self) -> str:
+        return self.trace_id
+
     def budget_summary(self) -> dict[str, Any]:
         return {
             "limits": {
@@ -264,6 +275,7 @@ class RunState:
     def to_dict(self) -> dict[str, Any]:
         return {
             "trace_id": self.trace_id,
+            "run_id": self.run_id,
             "task": self.task,
             "status": self.status.value,
             "stop_reason": self.stop_reason.value if self.stop_reason else None,

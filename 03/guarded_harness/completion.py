@@ -27,11 +27,13 @@ class CompletionContract:
         required_test_scopes: tuple[str, ...] = ("target", "boundary", "regression"),
         require_source_change: bool = True,
         forbid_test_changes: bool = True,
+        artifact_terms: tuple[str, ...] = (),
     ):
         self.required_artifacts = required_artifacts
         self.required_test_scopes = required_test_scopes
         self.require_source_change = require_source_change
         self.forbid_test_changes = forbid_test_changes
+        self.artifact_terms = artifact_terms
 
     def evaluate(self, state: RunState, workspace: Workspace) -> CompletionResult:
         missing: list[str] = []
@@ -47,6 +49,11 @@ class CompletionContract:
                 missing.append(f"missing artifact: {artifact}")
             elif path.stat().st_size == 0:
                 missing.append(f"empty artifact: {artifact}")
+            elif self.artifact_terms:
+                text = path.read_text(encoding="utf-8", errors="replace")
+                for term in self.artifact_terms:
+                    if term not in text:
+                        missing.append(f"artifact {artifact} lacks source-grounded term: {term}")
 
         changed = workspace.changed_paths()
         if self.require_source_change and not any(

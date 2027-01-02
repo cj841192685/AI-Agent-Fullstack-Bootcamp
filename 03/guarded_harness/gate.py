@@ -171,6 +171,7 @@ class ApprovalRecord:
     approved: bool | None = None
     decided_at: float | None = None
     consumed_at: float | None = None
+    run_id: str = ""
 
 
 class ApprovalStore:
@@ -194,7 +195,14 @@ class ApprovalStore:
             self._load()
             return self._records.get(token)
 
-    def issue(self, tool_call: ToolCall, *, task: str = "", ttl_seconds: float = 300.0) -> ApprovalRecord:
+    def issue(
+        self,
+        tool_call: ToolCall,
+        *,
+        run_id: str,
+        task: str = "",
+        ttl_seconds: float = 300.0,
+    ) -> ApprovalRecord:
         with self._lock:
             self._load()
             now = time.time()
@@ -206,6 +214,7 @@ class ApprovalStore:
                 args_digest=tool_call.args_digest(),
                 created_at=now,
                 expires_at=now + ttl_seconds,
+                run_id=run_id,
             )
             self._records[record.token] = record
             self._persist()
@@ -216,17 +225,19 @@ class ApprovalStore:
         token: str,
         tool_call: ToolCall,
         *,
+        run_id: str | None = None,
         task: str | None = None,
     ) -> ApprovalRecord:
         with self._lock:
             self._load()
-            return self._validate_locked(token, tool_call, task=task)
+            return self._validate_locked(token, tool_call, run_id=run_id, task=task)
 
     def _validate_locked(
         self,
         token: str,
         tool_call: ToolCall,
         *,
+        run_id: str | None,
         task: str | None,
     ) -> ApprovalRecord:
         record = self._records.get(token)
@@ -236,6 +247,8 @@ class ApprovalStore:
             raise ValueError("approval token already used")
         if time.time() > record.expires_at:
             raise ValueError("approval token expired")
+        if run_id is not None and record.run_id != run_id:
+            raise ValueError("approval token is bound to a different run")
         if record.tool_call_id != tool_call.tool_call_id:
             raise ValueError("approval token is bound to a different tool call")
         if record.tool != tool_call.name:
@@ -262,11 +275,18 @@ class ApprovalStore:
             self._persist()
             return record
 
-    def consume(self, token: str, tool_call: ToolCall, *, task: str) -> ApprovalRecord:
-        """执行前原子消费一次已批准凭证；任务、工具、调用编号与参数均需匹配。"""
+    def consume(
+        self,
+        token: str,
+        tool_call: ToolCall,
+        *,
+        run_id: str,
+        task: str | None = None,
+    ) -> ApprovalRecord:
+        """执行前原子消费一次已批准凭证；运行编号、任务、工具、调用编号与参数均需匹配。"""
         with self._lock:
             self._load()
-            record = self._validate_locked(token, tool_call, task=task)
+            record = self._validate_locked(token, tool_call, run_id=run_id, task=task)
             if record.approved is not True:
                 raise ValueError("approval was not granted")
             record.used = True
@@ -315,9 +335,15 @@ class Gate:
             )
         return None
 
-    def _validate_approval_token(self, token: str, tool_call: ToolCall, task: str) -> str | None:
+    def _validate_approval_token(
+        self,
+        token: str,
+        tool_call: ToolCall,
+        task: str,
+        run_id: str | None,
+    ) -> str | None:
         try:
-            record = self.approvals.validate_for(token, tool_call, task=task)
+            record = self.approvals.validate_for(token, tool_call, run_id=run_id, task=task)
         except (KeyError, ValueError) as exc:
             return str(exc)
         if record.approved is not True:
@@ -331,13 +357,25 @@ class Gate:
         task: str = "",
         approval_token: str | None = None,
         history: list[ToolCall] | None = None,
+        run_id: str | None = None,
     ) -> Decision:
         name = tool_call.name
         args = tool_call.arguments
         digest = tool_call.args_digest()
+        sandbox_checked = False
+        sandbox_rule = ""
 
         def decide(action: DecisionAction, rule: str, reason: str) -> Decision:
-            return Decision(action, rule, reason, tool_call.tool_call_id, "system", digest)
+            return Decision(
+                action,
+                rule,
+                reason,
+                tool_call.tool_call_id,
+                "system",
+                digest,
+                sandbox_checked=sandbox_checked,
+                sandbox_rule=sandbox_rule,
+            )
 
         schema = TOOL_SCHEMAS.get(name)
         if schema is None:
@@ -353,13 +391,23 @@ class Gate:
             if name in {"read_file", "write_file", "apply_patch"}:
                 target = self.workspace.resolve(args["path"])
                 if self._is_extra_protected(self.workspace.rel(target)):
+                    sandbox_checked = True
+                    sandbox_rule = "protected_path"
                     return decide(DecisionAction.DENY, "protected_path", "path is protected")
+                sandbox_checked = True
+                sandbox_rule = "path_boundary"
             elif name in {"list_files", "search_code"}:
                 directory = args.get("directory", ".")
                 self.workspace.resolve(directory, must_exist=True)
+                sandbox_checked = True
+                sandbox_rule = "path_boundary"
             elif name == "run_command":
                 self.workspace.validate_command(args["command"], cwd=args.get("cwd", "."))
+                sandbox_checked = True
+                sandbox_rule = "command_policy"
         except SandboxViolation as exc:
+            sandbox_checked = True
+            sandbox_rule = exc.rule
             return decide(DecisionAction.DENY, exc.rule, str(exc))
         except (FileNotFoundError, NotADirectoryError) as exc:
             return decide(DecisionAction.DENY, "path_missing", str(exc))
@@ -372,21 +420,19 @@ class Gate:
             return decide(DecisionAction.ALLOW, "read_only" if name in READ_TOOLS else name, f"{name} allowed by policy")
 
         if name in WRITE_TOOLS:
-            target = self.workspace.resolve(args["path"])
-            rel_path = self.workspace.rel(target)
-            if self.workspace.is_output(rel_path):
-                return decide(DecisionAction.ALLOW, "artifact_write", "artifact write inside permitted directory")
             if approval_token is not None:
-                token_error = self._validate_approval_token(approval_token, tool_call, task)
+                token_error = self._validate_approval_token(approval_token, tool_call, task, run_id)
                 if token_error is not None:
                     return decide(DecisionAction.DENY, "approval_invalid", token_error)
                 return decide(DecisionAction.ALLOW, "approval_validated", "human approval validated for this call")
-            needs_source_rule = target.suffix in self.source_suffixes or target.suffix == ""
-            rule = "source_write" if needs_source_rule else "write_approval"
-            return decide(DecisionAction.REQUIRE_APPROVAL, rule, "write operation requires approval")
+            return decide(
+                DecisionAction.REQUIRE_APPROVAL,
+                "write_approval",
+                "all write operations (source and artifacts) require approval",
+            )
 
         if approval_token is not None:
-            token_error = self._validate_approval_token(approval_token, tool_call, task)
+            token_error = self._validate_approval_token(approval_token, tool_call, task, run_id)
             if token_error is not None:
                 return decide(DecisionAction.DENY, "approval_invalid", token_error)
             return decide(DecisionAction.ALLOW, "approval_validated", "human approval validated for this call")
@@ -396,7 +442,8 @@ class Gate:
         self,
         tool_call: ToolCall,
         *,
+        run_id: str,
         task: str = "",
         ttl_seconds: float = 300.0,
     ) -> ApprovalRecord:
-        return self.approvals.issue(tool_call, task=task, ttl_seconds=ttl_seconds)
+        return self.approvals.issue(tool_call, run_id=run_id, task=task, ttl_seconds=ttl_seconds)

@@ -133,7 +133,7 @@ class GuardedHarness:
         self.state = RunState(
             trace_id=trace_id or uuid.uuid4().hex[:12],
             task=task,
-            status=TaskStatus.RUNNING,
+            status=TaskStatus.CREATED,
             plan=list(plan or DEFAULT_PLAN),
             max_steps=self.max_steps,
             max_tool_calls=self.max_tool_calls,
@@ -157,7 +157,8 @@ class GuardedHarness:
             reason=task,
             extra={"plan": list(self.state.plan), "budget": self.state.budget_summary()},
         )
-        self.checkpoints.save(self.state)
+        transition(self.state, TaskStatus.RUNNING, audit=self.audit)
+        self._save_checkpoint()
         return self.state
 
     def load(self, trace_id: str) -> HarnessResult:
@@ -314,7 +315,7 @@ class GuardedHarness:
                 )
             self._sync_elapsed()
             state.last_workspace_digest = self.workspace.workspace_digest()
-            self.checkpoints.save(state)
+            self._save_checkpoint(tool_calls[0]["id"] if tool_calls else "")
             if state.status is TaskStatus.RUNNING:
                 reason = self._budget_exceeded()
                 if reason is StopReason.MAX_STEPS and state.completion_rejected:
@@ -348,13 +349,11 @@ class GuardedHarness:
                 message = message.replace(api_key, "***")
             if state.status in {TaskStatus.RUNNING, TaskStatus.WAITING_APPROVAL}:
                 if state.status is TaskStatus.WAITING_APPROVAL:
-                    transition(state, TaskStatus.RUNNING)
+                    transition(state, TaskStatus.RUNNING, audit=self.audit)
                 return self._stop(StopReason.ERROR, f"{type(exc).__name__}: {message}")
             return HarnessResult(state, state.stop_reason, completion=self.last_completion)
 
         if state.status is TaskStatus.COMPLETED:
-            self._sync_elapsed()
-            self.checkpoints.save(state)
             return HarnessResult(state, StopReason.COMPLETED, completion=self.last_completion)
 
         reason = self._budget_exceeded() or (
@@ -370,7 +369,7 @@ class GuardedHarness:
         if state.pending_approval_token != token:
             raise ValueError("token does not match pending approval in run state")
         tool_call = state.pending_tool_call
-        self.gate.approvals.validate_for(token, tool_call, task=state.task)
+        self.gate.approvals.validate_for(token, tool_call, run_id=state.run_id, task=state.task)
         record = self.gate.approvals.decide(token, approved=approved, actor=actor)
         self.audit.record(
             trace_id=state.trace_id,
@@ -384,9 +383,8 @@ class GuardedHarness:
             args_digest=tool_call.args_digest(),
             extra={"task_digest": record.task_digest, "expires_at": record.expires_at},
         )
-        transition(state, TaskStatus.RUNNING)
-        self._sync_elapsed()
-        self.checkpoints.save(state)
+        transition(state, TaskStatus.RUNNING, audit=self.audit, tool_call_id=tool_call.tool_call_id)
+        self._save_checkpoint(tool_call.tool_call_id)
         return Observation(
             tool_call_id=tool_call.tool_call_id,
             tool=tool_call.name,
@@ -417,7 +415,7 @@ class GuardedHarness:
         if name == "final_answer":
             return self._handle_final(tool_call, history)
 
-        decision = self.gate.evaluate(tool_call, task=state.task, history=history)
+        decision = self.gate.evaluate(tool_call, task=state.task, run_id=state.run_id, history=history)
         self._audit_gate(tool_call, decision)
         step = StepRecord(len(state.steps), tool_call, decision, None, StepStatus.PENDING)
         state.steps.append(step)
@@ -426,7 +424,7 @@ class GuardedHarness:
             obs = Observation(call_id, name, False, error=decision.reason, blocked=decision.rule)
             self._finish_step_record(step, obs, StepStatus.DENIED)
             state.observations.append(obs)
-            self._sync_and_checkpoint()
+            self._save_checkpoint()
             if decision.rule == "repeated_action":
                 self._stop(StopReason.REPEATED_ACTION, decision.reason)
                 raise RunStopped(StopReason.REPEATED_ACTION.value)
@@ -435,13 +433,14 @@ class GuardedHarness:
         if decision.action is DecisionAction.REQUIRE_APPROVAL:
             approval = self.gate.request_approval(
                 tool_call,
+                run_id=state.run_id,
                 task=state.task,
                 ttl_seconds=self.approval_ttl_seconds,
             )
             step.status = StepStatus.WAITING_APPROVAL
             state.pending_tool_call = tool_call
             state.pending_approval_token = approval.token
-            transition(state, TaskStatus.WAITING_APPROVAL)
+            transition(state, TaskStatus.WAITING_APPROVAL, audit=self.audit, tool_call_id=call_id)
             self.audit.record(
                 trace_id=state.trace_id,
                 phase=AuditPhase.APPROVAL,
@@ -454,11 +453,11 @@ class GuardedHarness:
                 args_digest=tool_call.args_digest(),
                 extra={"approval_token": approval.token, "expires_at": approval.expires_at},
             )
-            self._sync_and_checkpoint()
+            self._save_checkpoint()
             raise ApprovalRequired(approval.token, tool_call, approval)
 
         obs = self._execute_and_record(tool_call, step, approval_token=None)
-        self._sync_and_checkpoint()
+        self._save_checkpoint()
         if obs.cancelled:
             self._stop(StopReason.CANCELLED, "tool command cancelled by cancel_event")
             raise RunStopped(StopReason.CANCELLED.value)
@@ -472,7 +471,7 @@ class GuardedHarness:
             return True, ""
 
         try:
-            record = self.gate.approvals.validate_for(token, tool_call, task=state.task)
+            record = self.gate.approvals.validate_for(token, tool_call, run_id=state.run_id, task=state.task)
         except (KeyError, ValueError) as exc:
             self._stop(StopReason.APPROVAL_INVALID, f"cross-check failed for pending approval: {exc}")
             return False, ""
@@ -498,11 +497,13 @@ class GuardedHarness:
                 args_digest=tool_call.args_digest(),
             )
             self._append_settled_history(tool_call, obs)
-            self._sync_and_checkpoint()
+            self._save_checkpoint()
             return True, f"人工拒绝了工具调用 {tool_call.tool_call_id}（{tool_call.name}），请调整方案继续。"
 
         history = [s.tool_call for s in state.steps if s.tool_call is not None and s.tool_call.tool_call_id != tool_call.tool_call_id]
-        decision = self.gate.evaluate(tool_call, task=state.task, approval_token=token, history=history)
+        decision = self.gate.evaluate(
+            tool_call, task=state.task, approval_token=token, history=history, run_id=state.run_id
+        )
         self._audit_gate(tool_call, decision)
         if decision.action is not DecisionAction.ALLOW:
             obs = Observation(tool_call.tool_call_id, tool_call.name, False, error=decision.reason, blocked=decision.rule)
@@ -510,7 +511,7 @@ class GuardedHarness:
                 self._finish_step_record(step, obs, StepStatus.DENIED)
             state.observations.append(obs)
             self._append_settled_history(tool_call, obs)
-            self._sync_and_checkpoint()
+            self._save_checkpoint()
             return True, f"审批后复核未通过：{decision.reason}。"
 
         try:
@@ -519,7 +520,7 @@ class GuardedHarness:
             self._stop(StopReason.APPROVAL_INVALID, str(exc))
             return False, ""
         self._append_settled_history(tool_call, obs)
-        self._sync_and_checkpoint()
+        self._save_checkpoint()
         if obs.cancelled:
             self._stop(StopReason.CANCELLED, "approved command cancelled")
             return False, ""
@@ -564,13 +565,13 @@ class GuardedHarness:
         state.observations.append(obs)
         state.completion_rejected = True
         state.completion_missing = [reason]
-        self._sync_and_checkpoint()
+        self._save_checkpoint()
         return obs
 
     def _handle_final(self, tool_call: ToolCall, history: list[ToolCall]) -> Observation:
         state = self._require_state()
         answer = tool_call.arguments.get("answer", "") if isinstance(tool_call.arguments, dict) else ""
-        decision = self.gate.evaluate(tool_call, task=state.task, history=history)
+        decision = self.gate.evaluate(tool_call, task=state.task, run_id=state.run_id, history=history)
         self._audit_gate(tool_call, decision)
         step = StepRecord(len(state.steps), tool_call, decision, None, StepStatus.PENDING)
         state.steps.append(step)
@@ -618,9 +619,9 @@ class GuardedHarness:
             raise RunStopped(StopReason.REPEATED_ACTION.value)
 
         if completion.ok:
-            transition(state, TaskStatus.COMPLETED)
+            transition(state, TaskStatus.COMPLETED, audit=self.audit, tool_call_id=tool_call.tool_call_id)
             state.stop_reason = StopReason.COMPLETED
-            self._sync_and_checkpoint()
+            self._save_checkpoint(tool_call.tool_call_id)
             self.audit.record(
                 trace_id=state.trace_id,
                 phase=AuditPhase.STOP,
@@ -634,7 +635,7 @@ class GuardedHarness:
             )
             return obs
 
-        self._sync_and_checkpoint()
+        self._save_checkpoint()
         return obs
 
     def _execute_and_record(
@@ -646,7 +647,21 @@ class GuardedHarness:
     ) -> Observation:
         state = self._require_state()
         if approval_token is not None:
-            self.gate.approvals.consume(approval_token, tool_call, task=state.task)
+            consumed = self.gate.approvals.consume(
+                approval_token, tool_call, run_id=state.run_id, task=state.task
+            )
+            self.audit.record(
+                trace_id=state.trace_id,
+                phase=AuditPhase.APPROVAL,
+                tool_call_id=tool_call.tool_call_id,
+                tool=tool_call.name,
+                rule="approval_consumed",
+                decision="consumed",
+                actor=consumed.actor or "human",
+                reason="single-use approval consumed for this run and call",
+                args_digest=tool_call.args_digest(),
+                extra={"approval_token": approval_token, "expires_at": consumed.expires_at},
+            )
 
         if tool_call.name in WRITE_INTENT_TOOLS:
             before_digest = self.workspace.workspace_digest()
@@ -669,7 +684,7 @@ class GuardedHarness:
                 args_digest=tool_call.args_digest(),
                 extra={"before_digest": before_digest},
             )
-            self._sync_and_checkpoint()
+            self._save_checkpoint()
 
         try:
             obs = self._execute(tool_call)
@@ -715,7 +730,7 @@ class GuardedHarness:
             extra=extra,
         )
         state.last_workspace_digest = self.workspace.workspace_digest()
-        self._sync_and_checkpoint()
+        self._save_checkpoint()
         return obs
 
     def _execute(self, tool_call: ToolCall) -> Observation:
@@ -846,6 +861,26 @@ class GuardedHarness:
             reason=decision.reason,
             args_digest=decision.args_digest,
         )
+        if decision.sandbox_checked:
+            sandbox_denied = (
+                decision.action is DecisionAction.DENY
+                and decision.rule == decision.sandbox_rule
+            )
+            self.audit.record(
+                trace_id=state.trace_id,
+                phase=AuditPhase.SANDBOX,
+                tool_call_id=tool_call.tool_call_id,
+                tool=tool_call.name,
+                rule=decision.sandbox_rule,
+                decision="deny" if sandbox_denied else "allow",
+                actor="sandbox",
+                reason=decision.reason if sandbox_denied else "sandbox boundary check passed",
+                args_digest=decision.args_digest,
+                extra={
+                    "sandbox_rule": decision.sandbox_rule,
+                    "sandbox_decision": "deny" if sandbox_denied else "allow",
+                },
+            )
 
     def _require_state(self) -> RunState:
         if self.state is None:
@@ -858,11 +893,33 @@ class GuardedHarness:
             self.state.elapsed_seconds += max(0.0, now - self._segment_started)
         self._segment_started = now
 
-    def _sync_and_checkpoint(self) -> None:
+    def _save_checkpoint(self, tool_call_id: str = "") -> None:
         self._sync_elapsed()
-        if self.state is not None:
-            self.state.last_workspace_digest = self.workspace.workspace_digest()
-            self.checkpoints.save(self.state)
+        if self.state is None:
+            return
+        state = self.state
+        state.last_workspace_digest = self.workspace.workspace_digest()
+        path = self.checkpoints.save(state)
+        call_id = (
+            tool_call_id
+            or (state.pending_tool_call.tool_call_id if state.pending_tool_call else "")
+            or (state.steps[-1].tool_call.tool_call_id if state.steps and state.steps[-1].tool_call else "")
+        )
+        self.audit.record(
+            trace_id=state.trace_id,
+            phase=AuditPhase.CHECKPOINT,
+            tool_call_id=call_id,
+            tool="checkpoint",
+            rule="checkpoint_saved",
+            decision="saved",
+            actor="system",
+            reason=f"checkpoint persisted at status={state.status.value}, step={state.step_index}",
+            extra={
+                "checkpoint_file": path.name,
+                "status": state.status.value,
+                "step_index": state.step_index,
+            },
+        )
 
     def _budget_exceeded(self) -> StopReason | None:
         self._sync_elapsed()
@@ -897,11 +954,12 @@ class GuardedHarness:
         if state.status is TaskStatus.COMPLETED:
             return HarnessResult(state, state.stop_reason, completion=self.last_completion or completion)
         if state.status is not TaskStatus.FAILED:
-            transition(state, TaskStatus.FAILED)
+            transition(state, TaskStatus.FAILED, audit=self.audit)
         state.stop_reason = reason
         last_tool_call_id = ""
         if state.steps and state.steps[-1].tool_call is not None:
             last_tool_call_id = state.steps[-1].tool_call.tool_call_id
+        self._save_checkpoint(last_tool_call_id)
         self.audit.record(
             trace_id=state.trace_id,
             phase=AuditPhase.STOP,
@@ -913,5 +971,4 @@ class GuardedHarness:
             reason=message,
             extra={"usage": state.usage_summary(), "budget": state.budget_summary()},
         )
-        self._sync_and_checkpoint()
         return HarnessResult(state, state.stop_reason, completion=completion or self.last_completion)

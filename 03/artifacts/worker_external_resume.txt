@@ -1,8 +1,8 @@
 command: /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/.venv/bin/python /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/scripts/recovery_worker.py resume-only --root /Users/chenjian/work/AI-Agent-Fullstack-Bootcamp-cj841192685/03/demo_scenarios/external_change --trace ext-trace
-worker_pid: 26392
+worker_pid: 6671
 returncode: 0
 
 --- stdout ---
-WORKER_JSON={"status_after_load": "failed", "stop_after_load": "workspace_changed", "status": "failed", "stop_reason": "workspace_changed", "model_calls_made": 0, "pending_write_still_recorded": false, "pending_write_tool_call_id": null, "intent_audit_count": 0, "execute_audit_count_for_crash_call": 0, "content_hash_unchanged": true, "mtime_unchanged": true, "budget": {"limits": {"max_steps": 20, "max_tool_calls": 40, "max_time_seconds": null, "max_tokens": null}, "used": {"steps": 5, "tool_calls": 5, "elapsed_seconds": 0.3866, "input_tokens": 100, "output_tokens": 50}}, "audit_chain_valid": true, "worker_pid": 26392}
+WORKER_JSON={"status_after_load": "failed", "stop_after_load": "workspace_changed", "status": "failed", "stop_reason": "workspace_changed", "model_calls_made": 0, "pending_write_still_recorded": false, "pending_write_tool_call_id": null, "intent_audit_count": 0, "execute_audit_count_for_crash_call": 0, "content_hash_unchanged": true, "mtime_unchanged": true, "budget": {"limits": {"max_steps": 20, "max_tool_calls": 40, "max_time_seconds": null, "max_tokens": null}, "used": {"steps": 5, "tool_calls": 5, "elapsed_seconds": 0.417, "input_tokens": 100, "output_tokens": 50}}, "audit_chain_valid": true, "worker_pid": 6671}
 
 --- stderr ---
